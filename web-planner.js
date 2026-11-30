@@ -10,6 +10,8 @@
   const SETTINGS = 'settings';
   const BACKUP_DIR = 'PomoPal backup';
   const fileNameFor = (date) => `${date} Daily Note.docx`;
+  // When the day's Word file was edited outside PomoPal, PomoPal's version goes next to it (v19).
+  const copyNameFor = (date) => `${date} Daily Note (PomoPal).docx`;
   const IMAGE_LINE = /^!\[screenshot\]\(pomopal-image:([\w-]+)\)$/;
   const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   const SESSIONS_KEY = 'pomopal.web.sessions';
@@ -562,6 +564,7 @@
     tomorrow.value = day.tomorrow;
     linkify(tomorrow);
     renderTime();
+    renderFolder(); // the folder line names this day's own Word file
   }
 
   async function openDay(key) {
@@ -619,21 +622,44 @@
   let exportTimer = null;
   const pendingExport = new Set();
 
+  // What the folder line says (v19, Val 2026-11-30): where the files go, and this day's own file.
+  let savedInfo = {}; // what was saved, per day (the 'exported' setting)
+  const dayProblems = new Map(); // day → why its Word file couldn't be saved
+  const timeOf2 = (iso) => (iso ? timeOf(iso) : '');
   function renderFolder() {
     const name = folder.handle?.name || '';
     const link = $('#folder-link');
-    const restore = $('#restore-link');
+    const more = $('#folder-more');
+    const dayLine = $('#folder-day');
+    const noteLine = $('#folder-note');
     link.hidden = false;
-    restore.hidden = folder.state !== 'on';
+    more.hidden = true;
+    dayLine.textContent = '';
+    noteLine.textContent = '';
+    $('.folder').classList.remove('more-open');
+    $('#restore-link').hidden = true;
     if (!canPickFolder) {
       $('#folder-state').textContent = 'This browser can\'t save to a folder. Use Edge or Chrome on a computer.';
       link.hidden = true;
       return;
     }
-    if (folder.state === 'none') { $('#folder-state').textContent = 'Not saving to a folder yet.'; link.textContent = 'Choose folder…'; }
+    if (folder.state === 'none') { $('#folder-state').textContent = 'Not saving to a folder yet. Each day can be saved as its own Word file.'; link.textContent = 'Choose folder…'; }
     if (folder.state === 'paused') { $('#folder-state').textContent = `Saving to “${name}” is paused until you allow it.`; link.textContent = 'Allow again'; }
-    if (folder.state === 'on') { $('#folder-state').textContent = `Saving to “${name}”${folder.note ? ` · ${folder.note}` : ''}`; link.textContent = 'Change folder'; }
     if (folder.state === 'error') { $('#folder-state').textContent = folder.note; link.textContent = 'Allow again'; }
+    if (folder.state !== 'on') return;
+    $('#folder-state').textContent = `Each day is saved as its own Word file in “${name}”.`;
+    const rec = savedInfo[current];
+    const savedTo = rec?.savedTo || (rec ? fileNameFor(current) : '');
+    if (dayProblems.has(current)) dayLine.textContent = dayProblems.get(current);
+    else if (savedTo) {
+      dayLine.textContent = `This day: ${savedTo}${rec.at ? ` · saved ${timeOf2(rec.at)}` : ''}`
+        + (savedTo === copyNameFor(current) ? ' (the first file was changed outside PomoPal, so it was kept as it is)' : '');
+    } else dayLine.textContent = 'This day gets its file once something is written in it.';
+    noteLine.textContent = folder.note;
+    link.textContent = 'Change folder';
+    link.hidden = true;
+    more.hidden = false;
+    more.textContent = 'More';
   }
 
   async function exportedRecords() { return (await backend.getSetting('exported')) || {}; }
@@ -646,7 +672,19 @@
     return handle.getFile();
   }
 
-  // Writes one day's Word file and backup. Returns a note for the status line, or ''.
+  // How a file in the folder stands: 'none' (not there), 'ours' (as PomoPal left it: same date
+  // and size, or the same words — OneDrive or company settings may add hidden details), or
+  // 'edited' (its words were changed outside PomoPal, or PomoPal has no record of it).
+  async function fileState(name, known) {
+    let file;
+    try { file = await (await folder.handle.getFileHandle(name)).getFile(); } catch { return 'none'; }
+    if (!known) return 'edited';
+    if (file.lastModified === known.modified && file.size === known.size) return 'ours';
+    if (known.check && (await globalScope.PomoDocx.textCheck(new Uint8Array(await file.arrayBuffer()))) === known.check) return 'ours';
+    return 'edited';
+  }
+
+  // Writes one day's Word file and backup. Returns a note for the day, or ''.
   async function exportDay(date) {
     const stored = await backend.get(date);
     if (!stored) return '';
@@ -660,17 +698,23 @@
     await writeFile(backupDir, `${date}.json`, JSON.stringify({ format: 1, savedAt: new Date().toISOString(), day: stored, images }, null, 1));
     const records = await exportedRecords();
     if (isEmptyDay(d)) return '';
-    const name = fileNameFor(date);
-    const record = records[date];
-    let existing = null;
-    try { existing = await (await folder.handle.getFileHandle(name)).getFile(); } catch { existing = null; }
-    if (existing && (!record || existing.lastModified !== record.modified || existing.size !== record.size)) {
-      return `${name} was changed outside PomoPal, so it was left as it is`;
-    }
+    const old = records[date] || {};
+    // Records from before v19 knew only the main file's date and size.
+    const files = old.files || (old.modified !== undefined ? { [fileNameFor(date)]: { modified: old.modified, size: old.size, check: '' } } : {});
     const docx = globalScope.PomoDocx.dayDocument(daySections(d, readSessions(), images));
+    const check = await globalScope.PomoDocx.textCheck(docx);
+    let name = fileNameFor(date);
+    if ((await fileState(name, files[name])) === 'edited') {
+      name = copyNameFor(date);
+      if ((await fileState(name, files[name])) === 'edited') {
+        return `This day's Word files were both changed outside PomoPal, so neither was replaced. Your notes are safe here.`;
+      }
+    }
     const file = await writeFile(folder.handle, name, docx);
-    records[date] = { modified: file.lastModified, size: file.size, updatedAt: stored.updatedAt || '' };
+    files[name] = { modified: file.lastModified, size: file.size, check };
+    records[date] = { updatedAt: stored.updatedAt || '', files, savedTo: name, at: new Date().toISOString() };
     await backend.putSetting('exported', records);
+    savedInfo = records;
     return '';
   }
 
@@ -678,11 +722,10 @@
     if (folder.state !== 'on') return;
     const dates = [...pendingExport];
     pendingExport.clear();
-    const notes = [];
     for (const date of dates) {
       try {
         const note = await exportDay(date);
-        if (note) notes.push(note);
+        if (note) dayProblems.set(date, note); else dayProblems.delete(date);
       } catch (error) {
         if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') { folder.state = 'paused'; dates.forEach((x) => pendingExport.add(x)); renderFolder(); return; }
         folder.state = 'error';
@@ -692,7 +735,7 @@
         return;
       }
     }
-    folder.note = notes.length ? notes.join('; ') : `last saved ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    try { savedInfo = await exportedRecords(); } catch { /* keep what's shown */ }
     renderFolder();
   }
 
@@ -720,6 +763,7 @@
     folder.handle = handle;
     folder.state = permission === 'granted' ? 'on' : 'paused';
     folder.note = '';
+    try { savedInfo = await exportedRecords(); } catch { savedInfo = {}; }
     renderFolder();
     if (folder.state === 'on') await catchUp();
   }
@@ -735,6 +779,14 @@
   });
 
   // Restore: days from the backup that are missing here or older here. Never replaces newer notes.
+  $('#folder-more').addEventListener('click', () => {
+    const open = !$('.folder').classList.contains('more-open');
+    $('.folder').classList.toggle('more-open', open);
+    $('#folder-link').hidden = !open;
+    $('#restore-link').hidden = !open;
+    $('#folder-more').textContent = open ? 'Less' : 'More';
+    $('#folder-more').setAttribute('aria-expanded', String(open));
+  });
   $('#restore-link').addEventListener('click', async () => {
     if (folder.state !== 'on') return;
     await flush();

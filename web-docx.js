@@ -220,7 +220,58 @@
     return zip(files);
   }
 
-  const exportsObject = { dayDocument, runsOf, zip, crc32, sizeOf };
+  // ---- reading a Word file back (v19) ----
+  // A file in the folder can look changed when only OneDrive or company settings added hidden
+  // details (labels, sync info). Its words are what matter: the text of word/document.xml,
+  // one line per paragraph, works for files PomoPal wrote and files Word saved again.
+  async function zipEntry(bytes, wanted) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let end = -1;
+    for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i -= 1) {
+      if (view.getUint32(i, true) === 0x06054b50) { end = i; break; }
+    }
+    if (end < 0) return null;
+    let at = view.getUint32(end + 16, true);
+    const count = view.getUint16(end + 10, true);
+    for (let n = 0; n < count && view.getUint32(at, true) === 0x02014b50; n += 1) {
+      const method = view.getUint16(at + 10, true);
+      const size = view.getUint32(at + 20, true);
+      const nameLength = view.getUint16(at + 28, true);
+      const extra = view.getUint16(at + 30, true);
+      const comment = view.getUint16(at + 32, true);
+      const local = view.getUint32(at + 42, true);
+      const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength));
+      if (name === wanted) {
+        const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+        const data = bytes.subarray(start, start + size);
+        if (method === 0) return data;
+        const Squeeze = globalScope.DecompressionStream; const Stream = globalScope.ReadableStream;
+        if (method !== 8 || typeof Squeeze !== 'function' || typeof Stream !== 'function') return null;
+        const reader = new Stream({ start(c) { c.enqueue(data.slice()); c.close(); } }).pipeThrough(new Squeeze('deflate-raw')).getReader();
+        const chunks = [];
+        for (let r = await reader.read(); !r.done; r = await reader.read()) chunks.push(r.value);
+        const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+        let at2 = 0; chunks.forEach((c) => { out.set(c, at2); at2 += c.length; });
+        return out;
+      }
+      at += 46 + nameLength + extra + comment;
+    }
+    return null;
+  }
+  const unxml = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (m, d) => String.fromCharCode(Number(d))).replace(/&amp;/g, '&');
+  // A short fingerprint of the file's words, or '' when it can't be read.
+  async function textCheck(bytes) {
+    try {
+      const xmlBytes = await zipEntry(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), 'word/document.xml');
+      if (!xmlBytes) return '';
+      const text = new TextDecoder().decode(xmlBytes).split(/<\/w:p>/)
+        .map((p) => [...p.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map((m) => unxml(m[1])).join(''))
+        .filter((line) => line.trim()).join('\n');
+      return `${crc32(new TextEncoder().encode(text)).toString(16)}:${text.length}`;
+    } catch { return ''; }
+  }
+
+  const exportsObject = { dayDocument, runsOf, zip, crc32, sizeOf, zipEntry, textCheck };
   if (typeof module !== 'undefined' && module.exports) module.exports = exportsObject;
   globalScope.PomoDocx = exportsObject;
 })(typeof window !== 'undefined' ? window : globalThis);
