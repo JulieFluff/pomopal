@@ -57,6 +57,8 @@
   const xml = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
   const BULLET = /^\s*[-*•]\s(.*)$/;
+  // Tables are read the same way as on screen (web-log.js).
+  const log = globalScope.PomoWebLog || (typeof require === 'function' ? require('./web-log.js') : null);
   const IMAGE_LINE = /^!\[screenshot\]\(pomopal-image:([\w-]+)\)$/;
 
   // A line of a note → runs of { text, bold, underline, link }.
@@ -150,13 +152,34 @@
         + `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>`
         + '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
     };
-    // A note (light Markdown) → paragraphs.
-    const note = (text, images = {}) => String(text || '').split('\n').map((line) => {
-      const shot = IMAGE_LINE.exec(line.trim());
-      if (shot) return images[shot[1]] ? picture(images[shot[1]]) : para([{ text: '[screenshot not found]' }]);
-      const bullet = line.match(BULLET);
-      return para(runsOf(bullet ? bullet[1] : line), { bullet: Boolean(bullet) });
-    }).join('');
+    // A table (v17): thin grey lines, header row bold and repeated on each page, then a blank line.
+    const table = (lines) => {
+      const { header, rows } = log.tableOf(lines);
+      const width = rows[0].length;
+      const col = Math.floor(10080 / width); // the page's text width, in twentieths of a point
+      const line = (side) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="BFBFBF"/>`;
+      const cell = (text, bold) => `<w:tc><w:tcPr><w:tcW w:w="${col}" w:type="dxa"/></w:tcPr>${para(runsOf(text, { bold, underline: false }))}</w:tc>`;
+      const row = (cells, i) => `<w:tr>${header && i === 0 ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${cells.map((c) => cell(c, header && i === 0)).join('')}</w:tr>`;
+      return `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(line).join('')}</w:tblBorders>`
+        + '<w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr>'
+        + `<w:tblGrid>${Array(width).fill(`<w:gridCol w:w="${col}"/>`).join('')}</w:tblGrid>${rows.map(row).join('')}</w:tbl><w:p/>`;
+    };
+    // A note (light Markdown) → paragraphs, and tables.
+    const note = (text, images = {}) => {
+      const out = [];
+      let rows = [];
+      const endTable = () => { if (rows.length) { out.push(table(rows)); rows = []; } };
+      String(text || '').split('\n').forEach((line) => {
+        if (log && log.TABLE_LINE.test(line)) { rows.push(line); return; }
+        endTable();
+        const shot = IMAGE_LINE.exec(line.trim());
+        if (shot) { out.push(images[shot[1]] ? picture(images[shot[1]]) : para([{ text: '[screenshot not found]' }])); return; }
+        const bullet = line.match(BULLET);
+        out.push(para(runsOf(bullet ? bullet[1] : line), { bullet: Boolean(bullet) }));
+      });
+      endTable();
+      return out.join('');
+    };
 
     const body = [para([{ text: title }], { style: 'Title' })];
     sections.forEach((section) => {

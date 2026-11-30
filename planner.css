@@ -1,29 +1,112 @@
-/* PomoPal Planner (Val 2026-11-27): wide on a big screen, one column in a narrow window.
-   Quiet for an open office: same warm greys as the timer, small labels, no bright colour. */
+/* PomoPal Planner (Val 2026-11-27; day view 2026-11-30, mockup docs/PomoPal_planner-day-mockup.html).
+   Like a paper planner: the day turns with ‹ ›, Frog and Top 3 across the top, a narrow left column
+   (small calendar, to-dos, Focus for tomorrow), and most of the width for the journal.
+   Quiet for an open office: warm greys, and a pale butter tint (the Mac app's yellow) for the plan. */
+:root { --butter: #FBF5E4; --frog: #F5E8C3; --paper: #FBFAF8; --shadow: 0 1px 2px rgba(42, 40, 38, .05), 0 4px 18px rgba(42, 40, 38, .06); }
+:root[data-theme="dark"] { --butter: #29251B; --frog: #352E1D; --paper: #211F1D; --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 18px rgba(0, 0, 0, .25); }
 body.planner-page { min-height: 100vh; }
-.planner { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; max-width: 1080px; margin: 0 auto; padding: 56px 24px 48px; }
+.planner { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 14px 32px; max-width: 1320px; margin: 0 auto; padding: 22px 28px 48px; }
+.label { font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--tone); margin: 0 0 6px; }
 
-.side { position: sticky; top: 56px; align-self: start; display: flex; flex-direction: column; gap: 6px; }
-.day-nav { display: flex; align-items: center; gap: 6px; }
-.day-nav .text-link { font-size: 16px; padding: 2px 6px; }
-.day-title { flex: 1; margin: 0; font-size: 17px; font-weight: 600; text-align: center; }
-.side-label, .label { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--tone); margin: 0 0 6px; }
-.side-label { margin-top: 18px; }
-.recent { list-style: none; margin: 0; padding: 0; }
-.recent .text-link { display: block; text-align: left; }
-.recent .text-link.on { color: var(--ink); font-weight: 600; }
-#go-today { align-self: center; }
-.folder-state { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+/* Header: the page turn */
+.brand { align-self: center; margin: 0; font-weight: 600; font-size: 14px; }
+.brand small { font-weight: 400; color: var(--muted); margin-left: 6px; font-size: 13px; }
+.turn { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
+.page-turn { justify-self: start; font-size: 13px; color: var(--muted); padding: 6px 10px; border-radius: 8px; white-space: nowrap; }
+.page-turn.r { justify-self: end; }
+.page-turn:hover:not(:disabled) { background: var(--card); color: var(--ink); }
+.date { text-align: center; }
+.kicker { margin: 0; min-height: 16px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--tone); line-height: 16px; }
+.kicker .text-link { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--tone); padding: 0; }
+.kicker .text-link:hover { color: var(--ink); }
+.day-title { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
+.cal-toggle { display: none; }
+
+/* Left: narrow column */
+.side { grid-row: span 2; position: sticky; top: 16px; align-self: start; display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
+.cal-head strong { font-size: 12px; font-weight: 600; }
+.cal-head .text-link { font-size: 14px; padding: 0 6px; border-radius: 5px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
+.cal-grid .dow { font-size: 9.5px; color: var(--muted); padding: 2px 0; }
+.cal-grid button { position: relative; font-size: 11px; height: 22px; border-radius: 6px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.cal-grid button:hover { background: var(--card); }
+.cal-grid button.out { color: var(--muted); opacity: .5; }
+.cal-grid button.today { font-weight: 700; box-shadow: inset 0 0 0 1px var(--line); }
+.cal-grid button.on { background: var(--ink); color: var(--page); box-shadow: none; }
+.cal-grid button.has::after { content: ""; position: absolute; left: 50%; bottom: 1px; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: var(--tone); }
+.cal-grid button.on.has::after { background: var(--page); }
+.carried { background: var(--butter); border-radius: 10px; padding: 8px 10px; }
+.carried .label { margin-bottom: 2px; }
+.carried .note-view { font-size: 12.5px; }
+.side .item .line { font-size: 13px; padding: 4px 1px; }
+.side .item input[type="checkbox"] { width: 14px; height: 14px; }
+#tomorrow.rich { min-height: 64px; background: var(--butter); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 12.5px; line-height: 1.5; }
+.folder .label { margin-bottom: 2px; }
+.folder-state { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
 .folder-links { margin: 2px 0 0; display: flex; flex-direction: column; align-items: flex-start; }
+.folder-links .text-link { font-size: 12px; }
 
-.day { min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px 24px; align-content: start; }
-.day > .wide, .day > .carried, .day > .store-problem, .day > .save-state { grid-column: 1 / -1; }
-.block { min-width: 0; }
+/* Top strip: Frog and Top 3, quiet but always there */
+.strip { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 3fr); background: var(--butter); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+.top3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.slot { padding: 10px 14px 12px; min-width: 0; border-left: 1px solid var(--line); }
+.slot.frog { border-left: 0; background: var(--frog); }
+.slot .label { margin-bottom: 2px; }
+.slot .item { margin: 0; }
+.slot .item .line { border-bottom: 0; padding: 3px 0; font-size: 13.5px; text-overflow: ellipsis; }
+.slot .item .line:focus { box-shadow: 0 1px 0 var(--ink); }
+.slot.frog .line { font-weight: 600; }
+.slot .item input[type="checkbox"] { width: 14px; height: 14px; }
 
-.carried { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; }
+/* Main: time, then the journal */
+.day { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
 .store-problem { margin: 0; color: var(--red); font-size: 13px; }
+.time-line { margin: 0; padding: 0 4px; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13px; color: var(--muted); }
+.time-line .label { display: inline; margin: 0 10px 0 0; }
+.time-list { margin-top: 6px; padding: 0 4px; }
+.session { padding: 7px 0; border-top: 1px solid var(--line); }
+.session-head { display: flex; gap: 12px; align-items: baseline; margin: 0; font-size: 13px; }
+.session-head .t { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.session-head .a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.session-head .m { color: var(--muted); font-size: 12px; flex: none; }
+.session-note { margin: 4px 0 0 52px; color: var(--ink); font-size: 13px; }
+.save-state { margin: 0; font-size: 12px; color: var(--muted); min-height: 1em; padding: 0 4px; }
 
-.item { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+/* Journal: newest first and open; earlier ones fold to one line */
+.label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 4px; margin-bottom: 8px; }
+.label-row .label { margin: 0; }
+.entry-card.open { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 14px 20px 18px; margin-bottom: 12px; }
+.entry-card.closed { display: flex; align-items: baseline; gap: 14px; padding: 9px 12px; border-top: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.entry-card.closed:hover { background: var(--card); }
+.entry-card.open + .entry-card.closed { border-top: 0; }
+.entry-head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+.entry-card.closed .entry-head { display: contents; }
+.entry-title { flex: 1; min-width: 0; background: transparent; border: 0; padding: 2px 0; font-size: 17px; font-weight: 600; }
+.entry-title:focus { outline: none; }
+.entry-title::placeholder { color: var(--muted); font-weight: 400; }
+.entry-card.closed .entry-title { flex: 0 1 auto; width: 30%; font-size: 14px; pointer-events: none; text-overflow: ellipsis; }
+.entry-time { font-size: 12px; color: var(--muted); flex: none; font-variant-numeric: tabular-nums; }
+.entry-card.closed .entry-time { order: -1; width: 64px; }
+.entry-card.closed .entry-toggle, .entry-card.closed .entry-delete { display: none; }
+.entry-delete { opacity: .7; }
+.entry-preview { flex: 1; min-width: 0; margin: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entry-preview:empty::before { content: "Empty"; }
+.day .rich { width: 100%; min-height: 46vh; background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; font-size: 14px; line-height: 1.6; }
+/* B U • stays at the top of the window while writing a long note (Val 2026-11-27). */
+.day .rich-tools, .side .rich-tools { position: sticky; top: 0; z-index: 2; background: var(--paper); margin: 0; padding: 6px 0; }
+.side .rich-tools { background: var(--page); }
+.shot { margin: 6px 0; }
+.shot img { display: block; max-width: 100%; max-height: 480px; border: 1px solid var(--line); border-radius: 8px; }
+.note-view { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.note-view ul { margin: 2px 0; padding-left: 20px; }
+.rich a, .note-view a { color: var(--ink); }
+/* Basic tables (v17): thin grey lines, a bold header row when the table has one. */
+.note-table { border-collapse: collapse; margin: 6px 0; max-width: 100%; font-size: 13px; line-height: 1.4; }
+.note-table th, .note-table td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; min-width: 3em; }
+.note-table th { font-weight: 600; background: var(--page); }
+
+.item { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .item input[type="checkbox"] { width: 16px; height: 16px; flex: none; accent-color: var(--ink); margin: 0; }
 .item .line { flex: 1; min-width: 0; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 6px 2px; font-size: 14px; }
 .item .line:focus { outline: none; border-bottom-color: var(--ink); }
@@ -32,50 +115,25 @@ body.planner-page { min-height: 100vh; }
 .item .remove { font-size: 16px; padding: 0 4px; opacity: .6; }
 .item .remove:hover { opacity: 1; }
 
-.day .rich { width: 100%; min-height: 160px; background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.5; }
-#tomorrow.rich { min-height: 80px; }
-/* B U • stays at the top of the window while writing a long note (Val 2026-11-27). */
-.day .rich-tools { position: sticky; top: 0; z-index: 2; background: var(--page); margin: 0; padding: 6px 0; }
-
-/* Journal entries: newest open, earlier ones a one-line preview */
-.label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.entry-card { border-top: 1px solid var(--line); padding: 10px 0 12px; }
-.entry-card:first-child { border-top: 0; padding-top: 0; }
-.entry-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-.entry-title { flex: 1; min-width: 0; background: transparent; border: 0; padding: 4px 2px; font-size: 15px; font-weight: 600; }
-.entry-title:focus { outline: none; box-shadow: 0 1px 0 var(--ink); }
-.entry-title::placeholder { color: var(--muted); font-weight: 400; }
-.entry-time { font-size: 12px; color: var(--muted); flex: none; }
-.entry-delete { opacity: .7; }
-.entry-preview { margin: 0; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.entry-preview:empty::before { content: "Empty"; }
-.shot { margin: 6px 0; }
-.shot img { display: block; max-width: 100%; max-height: 480px; border: 1px solid var(--line); border-radius: 8px; }
-.note-view { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
-.note-view ul { margin: 2px 0; padding-left: 20px; }
-.rich a, .note-view a { color: var(--ink); }
-
-.time-list .quiet, .total-line { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
-.session { padding: 8px 0; border-top: 1px solid var(--line); }
-.session-head { display: flex; gap: 12px; align-items: baseline; margin: 0; font-size: 14px; }
-.session-head .t { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
-.session-head .a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.session-head .m { color: var(--muted); font-size: 12px; flex: none; }
-.session-note { margin: 4px 0 0 52px; color: var(--ink); font-size: 13px; }
-.save-state { margin: 0; font-size: 12px; color: var(--muted); min-height: 1em; }
-
-/* Medium window: Frog, Top 3 and to-dos stack. */
-@media (max-width: 900px) {
-  .day { grid-template-columns: minmax(0, 1fr); }
+/* Medium window: Top 3 under the Frog */
+@media (max-width: 1000px) {
+  .strip { grid-template-columns: minmax(0, 1fr); }
+  .top3 { border-top: 1px solid var(--line); }
+  .top3 .slot:first-child { border-left: 0; }
 }
-/* Narrow window (side by side with other work, or a phone): days on one line at the top. */
-@media (max-width: 640px) {
-  .planner { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 32px 16px 32px; }
-  .side { position: static; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-  .day-nav { flex: 1; }
-  .side-label, .recent { display: none; }
-  .folder { flex-basis: 100%; }
-  .folder-links { flex-direction: row; gap: 12px; }
+/* Narrow window (beside other work, or a phone): one column; the calendar folds into a link */
+@media (max-width: 720px) {
+  .planner { grid-template-columns: minmax(0, 1fr); padding: 14px 16px 32px; }
+  .brand { display: none; }
+  .turn { order: 1; } .strip { order: 2; } .side { order: 3; grid-row: auto; position: static; } .day { order: 4; }
+  .cal { display: none; }
+  .cal.open { display: block; }
+  .cal-toggle { display: inline; }
+  .day-title { font-size: 18px; }
+  .top3 { grid-template-columns: minmax(0, 1fr); }
+  .top3 .slot { border-left: 0; border-top: 1px solid var(--line); }
+  .top3 .slot:first-child { border-top: 0; }
+  .day .rich { min-height: 36vh; }
   .session-note { margin-left: 0; }
-  .entry-time { display: none; }
+  .entry-card.closed .entry-time { display: none; }
 }

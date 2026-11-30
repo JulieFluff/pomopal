@@ -229,7 +229,7 @@
     });
     return box;
   }
-  const showNote = (box, text) => { box.innerHTML = log.noteToHtml(text); linkify(box); }; // noteToHtml escapes the text
+  const showNote = (box, text) => { box.innerHTML = log.noteToHtml(text, { tables: true }); linkify(box); }; // noteToHtml escapes the text
 
   function linkable(editor) {
     editor.addEventListener('blur', () => linkify(editor));
@@ -242,7 +242,7 @@
     });
     return editor;
   }
-  const tomorrow = linkable(notes.makeEditor($('#tomorrow'), { richPaste: true }));
+  const tomorrow = linkable(notes.makeEditor($('#tomorrow'), { richPaste: true, tables: true }));
 
   // Screenshots: the lines ![screenshot](pomopal-image:<id>) show as the picture.
   function imageBlock(id) {
@@ -319,7 +319,7 @@
     const area = el('div', { 'data-placeholder': 'Notes, decisions, links… paste a screenshot here' });
     body.append(area);
     card.append(head, preview, body);
-    const editor = linkable(notes.makeEditor(area, { richPaste: true }));
+    const editor = linkable(notes.makeEditor(area, { richPaste: true, tables: true }));
     editor.value = entry.text;
     showImages(editor);
     linkify(editor);
@@ -338,6 +338,7 @@
     const show = () => {
       const open = openEntries.has(entry.id);
       card.classList.toggle('closed', !open);
+      card.classList.toggle('open', open);
       body.hidden = !open;
       preview.hidden = open;
       preview.textContent = entryPreview(entry);
@@ -346,7 +347,15 @@
     };
     const setOpen = (open) => { if (open) openEntries.add(entry.id); else openEntries.delete(entry.id); show(); };
     toggle.addEventListener('click', () => setOpen(!openEntries.has(entry.id)));
-    preview.addEventListener('click', () => { setOpen(true); notes.caretToEnd(editor); });
+    // A folded entry: a click anywhere on its line opens it at the top of the journal.
+    card.addEventListener('click', (event) => {
+      if (openEntries.has(entry.id) || event.target.closest?.('button')) return;
+      openEntries.clear();
+      openEntries.add(entry.id);
+      renderEntries();
+      const shown = editors.get(entry.id);
+      if (shown) notes.caretToEnd(shown);
+    });
     remove.addEventListener('click', () => {
       if (!blankEntry(entry) && !globalScope.confirm(`Delete this entry${entry.title ? ` ("${entry.title}")` : ''}? This can't be undone.`)) return;
       day.entries = day.entries.filter((e) => e !== entry);
@@ -366,7 +375,12 @@
       day.entries.push(entry);
       openEntries.add(entry.id);
     }
-    $('#entries').replaceChildren(...day.entries.map(entryCard));
+    // The open entry first, then the rest newest first (stored order stays as written).
+    const order = day.entries.map((e, i) => [e, i]).sort(([a, i], [b, j]) => {
+      const openA = openEntries.has(a.id) ? 1 : 0; const openB = openEntries.has(b.id) ? 1 : 0;
+      return (openB - openA) || String(b.at || '').localeCompare(String(a.at || '')) || (j - i);
+    }).map(([e]) => e);
+    $('#entries').replaceChildren(...order.map(entryCard));
   }
 
   function newEntry() {
@@ -386,8 +400,9 @@
   let timer = null;
   let broken = false;
   let loaded = false; // nothing can be typed or saved until the stored day has been read
+  let timeShown = false; // the day's timer sessions: a total line, the list behind Show
   const lockStatic = (locked) => {
-    ['#frog-text', '#frog-done', '#add-todo', '#new-entry'].forEach((s) => { $(s).disabled = locked; });
+    ['#frog-text', '#frog-done', '#add-todo', '#new-entry'].forEach((sel) => { $(sel).disabled = locked; });
     $('#tomorrow').setAttribute('contenteditable', locked ? 'false' : 'true');
   };
   lockStatic(true);
@@ -396,7 +411,7 @@
     broken = true;
     $('#store-problem').textContent = text;
     $('#store-problem').hidden = false;
-    doc.querySelectorAll('.day input, .day [contenteditable], #add-todo, #new-entry, .entry-card button').forEach((node) => {
+    doc.querySelectorAll('.strip input, .side .item input, .day input, .planner [contenteditable], #add-todo, #new-entry, .entry-card button').forEach((node) => {
       if (node.tagName === 'INPUT' || node.tagName === 'BUTTON') node.disabled = true; else node.setAttribute('contenteditable', 'false');
     });
   }
@@ -420,7 +435,11 @@
   }
 
   function renderTop3() {
-    $('#top3').replaceChildren(...day.top3.map((item, i) => itemRow(item, { label: `Top ${i + 1}` }).row));
+    $('#top3').replaceChildren(...day.top3.map((item, i) => {
+      const slot = el('div', { class: 'slot' });
+      slot.append(el('p', { class: 'label' }, `Top 3 · ${i + 1}`), itemRow(item, { label: `Top ${i + 1}` }).row);
+      return slot;
+    }));
   }
 
   function renderTodos(focusLast = false) {
@@ -451,7 +470,12 @@
   function renderTime() {
     const list = sessionsOn(readSessions(), current);
     const box = $('#time-list');
-    if (!list.length) { box.replaceChildren(el('p', { class: 'quiet' }, 'No timer sessions on this day.')); return; }
+    const toggle = $('#time-toggle');
+    toggle.hidden = !list.length;
+    box.hidden = !list.length || !timeShown;
+    toggle.textContent = timeShown ? 'Hide' : 'Show';
+    toggle.setAttribute('aria-expanded', String(timeShown && list.length > 0));
+    if (!list.length) { $('#time-total').textContent = 'No timer sessions this day'; box.replaceChildren(); return; }
     const minutes = list.reduce((total, s) => total + (Number(s.durationMinutes) || 0), 0);
     const rows = list.map((s) => {
       const row = el('div', { class: 'session' });
@@ -469,7 +493,8 @@
       }
       return row;
     });
-    box.replaceChildren(el('p', { class: 'total-line' }, `${log.formatDuration(minutes)} · ${list.length} ${list.length === 1 ? 'session' : 'sessions'}`), ...rows);
+    $('#time-total').textContent = `${log.formatDuration(minutes)} · ${list.length} ${list.length === 1 ? 'session' : 'sessions'}`;
+    box.replaceChildren(...rows);
   }
 
   async function renderCarried() {
@@ -485,30 +510,49 @@
     $('#carried').hidden = !carried;
     if (!carried) return;
     const when = dayTitle(carried.from, today);
-    $('#carried-label').textContent = `Focus you set ${['Today', 'Yesterday'].includes(when) ? when.toLowerCase() : `on ${when}`}`;
+    $('#carried-label').textContent = `From ${['Today', 'Yesterday', 'Tomorrow'].includes(when) ? when.toLowerCase() : when}`;
     showNote($('#carried-text'), carried.text);
   }
 
-  async function renderRecent() {
-    let days = [];
-    try { days = (await backend.all()).filter((d) => !isEmptyDay(d)); } catch { days = []; }
-    days.sort((a, b) => b.date.localeCompare(a.date));
-    $('#recent-days').replaceChildren(...days.slice(0, 14).map((d) => {
-      const item = el('li');
-      const go = el('button', { type: 'button', class: `text-link${d.date === current ? ' on' : ''}` }, dayTitle(d.date, today));
-      go.addEventListener('click', () => openDay(d.date));
-      item.append(go);
-      return item;
-    }));
+  // The small calendar (v18): a dot on each day with notes; a click opens that day.
+  let shownMonth = current.slice(0, 7);
+  let noteDays = new Set();
+  function renderCalendar() {
+    const [y, m] = shownMonth.split('-').map(Number);
+    const first = new Date(y, m - 1, 1, 12);
+    $('#month-name').textContent = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    const start = shiftDay(dayKey(first), -((first.getDay() + 6) % 7)); // weeks start on Monday
+    const cells = [];
+    ['M', 'T', 'W', 'T', 'F', 'S', 'S'].forEach((d) => cells.push(el('span', { class: 'dow', 'aria-hidden': 'true' }, d)));
+    for (let i = 0; i < 42; i += 1) {
+      const key = shiftDay(start, i);
+      const kinds = [key.slice(0, 7) !== shownMonth && 'out', key === today && 'today', key === current && 'on', noteDays.has(key) && 'has'].filter(Boolean);
+      const cell = el('button', { type: 'button', class: kinds.join(' '), 'aria-label': `${fullDate(key)}${noteDays.has(key) ? ', has notes' : ''}` }, String(Number(key.slice(8))));
+      if (key === current) cell.setAttribute('aria-current', 'date');
+      cell.addEventListener('click', () => { $('#calendar').classList.remove('open'); $('#cal-toggle').setAttribute('aria-expanded', 'false'); openDay(key); });
+      cells.push(cell);
+    }
+    $('#cal-grid').replaceChildren(...cells);
   }
+  async function renderRecent() {
+    try { noteDays = new Set((await backend.all()).filter((d) => !isEmptyDay(d)).map((d) => d.date)); } catch { noteDays = new Set(); }
+    renderCalendar();
+  }
+  const turnLabel = (key) => dateOf(key).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' });
 
   function renderDay() {
-    $('#day-title').textContent = dayTitle(current, today);
+    $('#day-title').textContent = dateOf(current).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
     $('#day-title').title = fullDate(current);
+    $('#today-word').hidden = current !== today;
+    $('#go-today').hidden = current === today;
+    $('#prev-day').textContent = `‹ ${turnLabel(shiftDay(current, -1))}`;
+    $('#next-day').textContent = `${turnLabel(shiftDay(current, 1))} ›`;
     doc.title = `Planner · ${dayTitle(current, today)}`;
+    shownMonth = current.slice(0, 7);
+    renderCalendar();
     $('#frog-text').value = day.frog.text;
     $('#frog-done').checked = day.frog.done;
-    $('.item.frog').classList.toggle('done', day.frog.done);
+    $('.slot.frog .item').classList.toggle('done', day.frog.done);
     renderTop3();
     renderTodos();
     // Newest entry open, earlier ones closed to a one-line preview (keeps the day tidy).
@@ -562,7 +606,7 @@
   }
 
   $('#frog-text').addEventListener('input', () => { day.frog.text = $('#frog-text').value; changed(); });
-  $('#frog-done').addEventListener('change', () => { day.frog.done = $('#frog-done').checked; $('.item.frog').classList.toggle('done', day.frog.done); changed(); });
+  $('#frog-done').addEventListener('change', () => { day.frog.done = $('#frog-done').checked; $('.slot.frog .item').classList.toggle('done', day.frog.done); changed(); });
   $('#add-todo').addEventListener('click', addTodo);
   $('#new-entry').addEventListener('click', newEntry);
   tomorrow.addEventListener('input', changed);
@@ -724,6 +768,13 @@
   $('#prev-day').addEventListener('click', () => openDay(shiftDay(current, -1)));
   $('#next-day').addEventListener('click', () => openDay(shiftDay(current, 1)));
   $('#go-today').addEventListener('click', () => openDay(dayKey(new Date())));
+  $('#month-prev').addEventListener('click', () => { shownMonth = shiftDay(`${shownMonth}-01`, -1).slice(0, 7); renderCalendar(); });
+  $('#month-next').addEventListener('click', () => { shownMonth = shiftDay(`${shownMonth}-28`, 7).slice(0, 7); renderCalendar(); });
+  $('#cal-toggle').addEventListener('click', () => {
+    const open = $('#calendar').classList.toggle('open');
+    $('#cal-toggle').setAttribute('aria-expanded', String(open));
+  });
+  $('#time-toggle').addEventListener('click', () => { timeShown = !timeShown; renderTime(); });
 
   // Leaving the tab or closing it saves straight away.
   doc.addEventListener('visibilitychange', () => {

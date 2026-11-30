@@ -34,6 +34,20 @@
     return `${lead}${out}${tail}`;
   }
 
+  function tableLines(table) {
+    const rows = [...table.querySelectorAll('tr')].filter((tr) => tr.closest('table') === table)
+      .map((tr) => [...tr.children].filter((c) => c.tagName === 'TD' || c.tagName === 'TH'))
+      .filter((cells) => cells.length);
+    if (!rows.length) return [];
+    const width = Math.max(...rows.map((r) => r.length));
+    const header = rows[0].every((c) => c.tagName === 'TH') || rows[0][0].closest('thead') !== null;
+    const text = (cell) => htmlToNote(cell).split('\n').map((l) => l.trim()).filter(Boolean).join(' ').replaceAll('|', '\\|');
+    const line = (cells) => `| ${Array.from({ length: width }, (_, i) => (cells[i] ? text(cells[i]) : '')).join(' | ')} |`;
+    const out = rows.map(line);
+    if (header) out.splice(1, 0, `| ${Array(width).fill('---').join(' | ')} |`);
+    return out;
+  }
+
   // The editor's contents → the note's text.
   function htmlToNote(root) {
     const lines = [];
@@ -53,6 +67,12 @@
         if (child.tagName === 'IMG') {
           const id = child.getAttribute('data-img');
           if (id) { if (line !== null) end(); add(`![screenshot](pomopal-image:${id})`); end(); }
+          return;
+        }
+        // A table (Planner) → one "| a | b |" line per row, "| --- |" under a header row.
+        if (child.tagName === 'TABLE') {
+          if (line !== null) end();
+          tableLines(child).forEach((l) => { add(l); end(); });
           return;
         }
         const block = BLOCKS.has(child.tagName);
@@ -117,20 +137,9 @@
     const body = parsed.body;
     if (!body) return null;
     body.querySelectorAll('style, script, title, meta, link, template, noscript').forEach((n) => n.remove());
-    body.querySelectorAll('h1, h2, h3, h4, h5, h6, th').forEach((h) => { h.style.fontWeight = 'bold'; });
-    // Until tables come (v17): each row is a line, its cells split by " · ".
-    body.querySelectorAll('tr').forEach((row) => {
-      const line = parsed.createElement('div');
-      [...row.children].forEach((cell, i) => {
-        if (i) line.append(' · ');
-        const span = parsed.createElement('span');
-        if (cell.tagName === 'TH') span.style.fontWeight = 'bold';
-        span.append(...cell.childNodes);
-        line.append(span);
-      });
-      row.closest('table')?.before(line);
-    });
-    body.querySelectorAll('table').forEach((t) => t.remove());
+    body.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((h) => { h.style.fontWeight = 'bold'; });
+    // Header cells are shown bold by the table itself; their own bold isn't kept twice.
+    body.querySelectorAll('th').forEach((h) => { h.style.fontWeight = 'normal'; h.querySelectorAll('b, strong').forEach((b) => b.replaceWith(...b.childNodes)); });
     const text = htmlToNote(body)
       .split('\n')
       .map((l) => l.replace(BULLET_MARK, '- '))
@@ -160,7 +169,13 @@
     node.dispatchEvent(new (doc.defaultView || globalScope).Event('input', { bubbles: true }));
   }
 
-  function makeEditor(node, { tools = true, richPaste = false } = {}) {
+  // A table pasted as text (an AI chat's "| a | b |" rows): kept as a table.
+  function textTable(text) {
+    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    return lines.filter((l) => globalScope.PomoWebLog.TABLE_LINE.test(l)).length >= 2 ? lines.join('\n').trim() : null;
+  }
+
+  function makeEditor(node, { tools = true, richPaste = false, tables = false } = {}) {
     const log = globalScope.PomoWebLog;
     const doc = node.ownerDocument;
     node.setAttribute('contenteditable', 'true');
@@ -171,7 +186,7 @@
     Object.defineProperty(node, 'value', {
       configurable: true,
       get: () => htmlToNote(node),
-      set: (text) => { node.innerHTML = log.noteToHtml(text); update(); },
+      set: (text) => { node.innerHTML = log.noteToHtml(text, { tables }); update(); },
     });
     node.addEventListener('input', update);
 
@@ -232,8 +247,9 @@
       if (richPaste) {
         let note = null;
         try { note = pastedNote(event.clipboardData?.getData('text/html'), node.ownerDocument); } catch { note = null; }
+        if (!note && tables) note = textTable(text);
         if (note) {
-          const html = log.noteToHtml(note);
+          const html = log.noteToHtml(note, { tables });
           const single = !note.includes('\n') && /^<div>[\s\S]*<\/div>$/.test(html) && html.indexOf('<div>', 1) === -1;
           insertHtml(node, single ? html.slice(5, -6) : html);
           update();

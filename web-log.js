@@ -96,16 +96,46 @@
     .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
     .replace(/&lt;u&gt;(.+?)&lt;\/u&gt;/g, '<u>$1</u>');
 
-  function noteToHtml(text) {
+  // Tables (Planner only, Val 2026-11-27): rows of "| a | b |"; a "| --- | --- |" line after
+  // the first row makes it the header. "\|" is a | inside a cell.
+  const TABLE_LINE = /^\s*\|.*\|\s*$/;
+  const TABLE_RULE = /^\s*\|(\s*:?-+:?\s*\|)+\s*$/;
+  function tableCells(line) {
+    const inner = line.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1');
+    return inner.split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll('\\|', '|'));
+  }
+  // A run of table lines → { header, rows: [[cell text]] }, all rows the same width.
+  function tableOf(lines) {
+    const header = lines.length > 1 && TABLE_RULE.test(lines[1]) && !TABLE_RULE.test(lines[0]);
+    const rows = lines.filter((line, i) => !(header && i === 1)).map(tableCells);
+    const width = Math.max(...rows.map((r) => r.length));
+    rows.forEach((r) => { while (r.length < width) r.push(''); });
+    return { header, rows };
+  }
+  function tableHtml(lines) {
+    const { header, rows } = tableOf(lines);
+    const cells = (row, tag) => row.map((cell) => `<${tag}>${inlineHtml(cell) || '<br>'}</${tag}>`).join('');
+    return `<table class="note-table"><tbody>${rows.map((row, i) => `<tr>${cells(row, header && i === 0 ? 'th' : 'td')}</tr>`).join('')}</tbody></table>`;
+  }
+
+  function noteToHtml(text, { tables = false } = {}) {
     const lines = String(text || '').split('\n');
     if (!String(text || '')) return '';
-    let html = ''; let inList = false;
+    let html = ''; let inList = false; let table = [];
+    const endTable = () => { if (table.length) { html += tableHtml(table); table = []; } };
     lines.forEach((line) => {
+      if (tables && TABLE_LINE.test(line)) {
+        if (inList) { html += '</ul>'; inList = false; }
+        table.push(line);
+        return;
+      }
+      endTable();
       const bullet = line.match(BULLET);
       if (bullet && !inList) { html += '<ul>'; inList = true; }
       if (!bullet && inList) { html += '</ul>'; inList = false; }
       html += bullet ? `<li>${inlineHtml(bullet[1]) || '<br>'}</li>` : `<div>${inlineHtml(line) || '<br>'}</div>`;
     });
+    endTable();
     return inList ? `${html}</ul>` : html;
   }
 
@@ -396,7 +426,7 @@
   const exportsObject = {
     STORAGE_KEY, CATEGORIES, normaliseCategory, parseSessions, newId, createSession, recentTasks, matchTasks, inCategory, toCsv, exportFileName, sessionsFor, summaryFor, createStore,
     chartFor, topTasks, formatDuration, dayLabel, rangeLabel, toCopyText,
-    linksIn, noteToHtml, noteToPlain, toMarkdown, periodDate, parseCsv, stableId, importCsv,
+    linksIn, noteToHtml, noteToPlain, TABLE_LINE, tableOf, toMarkdown, periodDate, parseCsv, stableId, importCsv,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = exportsObject;
   globalScope.PomoWebLog = exportsObject;
