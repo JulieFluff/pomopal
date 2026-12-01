@@ -217,3 +217,32 @@ body.web-popout .time { font-size: 40px; margin: 0; line-height: 1; }
 .rich-tools .rich-underline { text-decoration: underline; }
 .rich-tools .rich-list { font-size: 16px; line-height: 1; }
 body.web-popout .rich-tools { flex: none; margin-bottom: 4px; }
+
+/* Inside the Planner (v23, Val 2026-12-01): the same timer, compact, at the top of the
+   Planner's left column (index.html?in=planner). The timer page on its own is unchanged. */
+html.in-planner, body.web.in-planner { background: transparent; min-height: 0; }
+body.in-planner .app-shell { padding: 2px 2px 4px; align-items: stretch; }
+body.in-planner .card { max-width: none; background: transparent; border: 0; border-radius: 0; padding: 0; box-shadow: none !important; }
+body.in-planner .top { margin-bottom: 4px; }
+body.in-planner .top .mug-button, body.in-planner #open-planner, body.in-planner #app-version, body.in-planner .hint { display: none !important; }
+body.in-planner .tools { margin-left: 0; width: 100%; gap: 2px; }
+body.in-planner #open-log { margin-right: auto; padding-left: 0; }
+body.in-planner .icon-button { width: 26px; height: 26px; }
+body.in-planner .icon-button::before { width: 16px; height: 16px; }
+body.in-planner .web-category { margin-bottom: 6px; justify-content: flex-start; gap: 2px; }
+body.in-planner .seg button { font-size: 12px; padding: 3px 10px; }
+body.in-planner .status { text-align: left; font-size: 10.5px; }
+body.in-planner .time { text-align: left; font-size: 40px; line-height: 1.1; margin: 0 0 6px; }
+body.in-planner .progress { margin: 0 0 10px; }
+body.in-planner .intention-wrap label { font-size: 11.5px; margin-bottom: 4px; }
+body.in-planner #intention { padding: 7px 10px; font-size: 13px; border-radius: 10px; }
+body.in-planner .primary { margin: 10px 0 4px; padding: 8px; font-size: 13px; }
+body.in-planner .links { justify-content: flex-start; gap: 16px; }
+body.in-planner .presets { justify-content: flex-start; gap: 12px; margin-top: 8px; padding-top: 8px; }
+body.in-planner .duration-row { gap: 12px; }
+body.in-planner .custom-duration { justify-content: flex-start; }
+body.in-planner .live-notes { margin-top: 10px; padding-top: 10px; }
+body.in-planner #live-note { min-height: 90px; font-size: 13px; padding: 8px 10px; }
+body.in-planner .note-title { font-size: 17px; }
+body.in-planner .note-card .rich { height: 110px; }
+body.in-planner .web-popped { margin: 4px 0; text-align: left; }

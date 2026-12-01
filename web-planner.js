@@ -272,6 +272,44 @@
     return node;
   };
 
+  // ---- The timer inside the Planner (v23, Val 2026-12-01) ----
+  // The timer page runs in a frame at the top of the left column. Its frame grows and shrinks
+  // with it, and while a timer runs this tab shows its countdown (and flashes when time's up),
+  // like the timer tab did; otherwise "Planner · <day>".
+  const timerFrame = doc.querySelector('#timer-frame');
+  const tabIcon = doc.querySelector('link[rel="icon"]');
+  const PLANNER_ICON = tabIcon?.getAttribute('href') || '';
+  let plannerTitle = 'Planner';
+  const frameDoc = () => { try { return timerFrame?.contentDocument || null; } catch { return null; } };
+  function mirrorTimer() {
+    const fdoc = frameDoc();
+    const title = fdoc?.title || '';
+    const busy = Boolean(title) && title !== 'Focus';
+    if (doc.title !== (busy ? title : plannerTitle)) doc.title = busy ? title : plannerTitle;
+    const icon = busy ? fdoc.querySelector('link[rel="icon"]')?.getAttribute('href') : PLANNER_ICON;
+    if (tabIcon && icon && tabIcon.getAttribute('href') !== icon) tabIcon.setAttribute('href', icon);
+  }
+  function fitTimer() {
+    const fdoc = frameDoc();
+    const shell = fdoc?.querySelector('.app-shell');
+    if (!shell) return;
+    const parts = [shell, ...fdoc.querySelectorAll('.suggest:not([hidden])')];
+    const height = Math.ceil(Math.max(...parts.map((n) => n.getBoundingClientRect().bottom)));
+    if (height > 40 && timerFrame.style.height !== `${height}px`) timerFrame.style.height = `${height}px`;
+  }
+  let frameWatch = null;
+  timerFrame?.addEventListener('load', () => {
+    frameWatch?.disconnect();
+    const fdoc = frameDoc();
+    if (fdoc?.head && globalScope.MutationObserver) {
+      frameWatch = new globalScope.MutationObserver(mirrorTimer); // title and icon changes, straight away
+      frameWatch.observe(fdoc.head, { subtree: true, childList: true, characterData: true, attributes: true });
+    }
+    mirrorTimer();
+    fitTimer();
+  });
+  globalScope.setInterval(() => { fitTimer(); mirrorTimer(); }, 400);
+
   // Same light/dark as the timer.
   const applyTheme = () => {
     let theme = 'light';
@@ -730,7 +768,8 @@
     $('#go-today').hidden = current === today;
     $('#prev-day').textContent = `‹ ${turnLabel(shiftDay(current, -1))}`;
     $('#next-day').textContent = `${turnLabel(shiftDay(current, 1))} ›`;
-    doc.title = `Planner · ${dayTitle(current, today)}`;
+    plannerTitle = `Planner · ${dayTitle(current, today)}`;
+    mirrorTimer();
     shownMonth = current.slice(0, 7);
     renderCalendar();
     $('#frog-text').value = day.frog.text;
@@ -1181,5 +1220,6 @@
   // For tests: lets a check wait for the save that typing started.
   globalScope.PomoPlannerFlush = flush;
   globalScope.PomoPlannerTick = tickMeetings;
+  globalScope.PomoPlannerMirror = () => { mirrorTimer(); fitTimer(); };
   globalScope.PomoPlannerExportNow = () => { globalScope.clearTimeout(exportTimer); return runExports(); };
 })(typeof window !== 'undefined' ? window : globalThis);

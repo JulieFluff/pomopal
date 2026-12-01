@@ -11,6 +11,10 @@
   const timeEl = $('#time'); // kept: it moves into the pop-out window and back
   const isComplete = () => document.body.classList.contains('timer-complete');
   const notes = window.PomoNotes;
+  // Inside the Planner (v23, Val 2026-12-01): the same timer in a compact frame on the Planner.
+  const params = new URLSearchParams(window.location.search);
+  const inPlanner = params.get('in') === 'planner';
+  if (inPlanner) { document.documentElement.classList.add('in-planner'); document.body.classList.add('in-planner'); }
 
   function el(tag, attributes = {}, text = '') {
     const node = document.createElement(tag);
@@ -344,7 +348,10 @@
   const logBody = el('div', { class: 'log-body' });
   const online = el('div', { class: 'web-online' });
   $('#log-view').append(logBody, online);
-  $('#open-log').addEventListener('click', () => { logCategory = state.category; logOffset = 0; showView('log'); });
+  $('#open-log').addEventListener('click', () => {
+    // Too narrow inside the Planner: the Log opens in its own tab there.
+    if (inPlanner) { window.open('index.html?view=log', '_blank', 'noopener'); return; }
+    logCategory = state.category; logOffset = 0; showView('log'); });
 
   function seg(items, current, onPick, label) {
     const row = el('div', { class: 'seg', role: 'group', 'aria-label': label });
@@ -777,8 +784,11 @@
     if (popout.win) return;
     let win = null;
     try {
-      win = window.documentPictureInPicture
-        ? await window.documentPictureInPicture.requestWindow({ width: 240, height: 150 })
+      // Inside the Planner the pop-out is asked for by the Planner page (only a whole tab may).
+      let pip = window.documentPictureInPicture;
+      try { if (window.top !== window && window.top.documentPictureInPicture) pip = window.top.documentPictureInPicture; } catch { /* not the Planner */ }
+      win = pip
+        ? await pip.requestWindow({ width: 240, height: 150 })
         : window.open('', 'pomopal-popout', 'popup,width=240,height=170');
     } catch {
       win = null;
@@ -932,19 +942,22 @@
   // with the note card as usual. Older than 12 hours: not restarted (the notes stay).
   const RUNNING_KEY = 'pomopal.web.running';
   let restoring = false;
-  function saveRunning(catchUp = false) {
+  function saveRunning(catchUp = false, closed = false) {
     if (restoring) return;
     try {
       if (state.status !== 'running' && state.status !== 'paused') { localStorage.removeItem(RUNNING_KEY); return; }
       if (catchUp && state.status === 'running') state.catchUpNow?.();
       if (state.status !== 'running' && state.status !== 'paused') { localStorage.removeItem(RUNNING_KEY); return; }
-      localStorage.setItem(RUNNING_KEY, JSON.stringify({ status: state.status, minutes: plannedMinutes, remaining: secondsOf(timeEl.textContent), at: Date.now() }));
+      localStorage.setItem(RUNNING_KEY, JSON.stringify({ status: state.status, minutes: plannedMinutes, remaining: secondsOf(timeEl.textContent), at: Date.now(), closed }));
     } catch { /* storage blocked: the timer still runs */ }
   }
   function restoreRunning() {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(RUNNING_KEY) || 'null'); } catch { saved = null; }
     if (!saved || !['running', 'paused'].includes(saved.status) || state.status !== 'ready') return;
+    // Still going in another tab (saved in the last 12 seconds, that page not closed): leave it
+    // there, so the same timer never runs twice (e.g. the Planner and a Log tab, v23).
+    if (!saved.closed && Date.now() - Number(saved.at || 0) < 12000) return;
     const minutes = Number(saved.minutes);
     const away = Math.max(0, (Date.now() - Number(saved.at || 0)) / 1000);
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180 || away > 12 * 3600) { localStorage.removeItem(RUNNING_KEY); return; }
@@ -970,10 +983,10 @@
   }
   state.listeners.push(() => saveRunning());
   window.setInterval(() => saveRunning(true), 5000);
-  window.addEventListener('pagehide', () => saveRunning(true));
+  window.addEventListener('pagehide', () => saveRunning(true, true));
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveRunning(true); });
 
-  showView('timer');
+  showView(params.get('view') === 'log' ? 'log' : 'timer');
   refresh();
   refreshClock();
   restoreRunning();

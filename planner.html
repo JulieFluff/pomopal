@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'">
-  <title>Planner</title><link rel="icon" href="assets/icons/mug.svg"><link rel="stylesheet" href="web.css?v=v22"><link rel="stylesheet" href="planner.css?v=v22">
+  <title>Planner</title><link rel="icon" href="assets/icons/mug.svg"><link rel="stylesheet" href="web.css?v=v23"><link rel="stylesheet" href="planner.css?v=v23">
 </head>
 <!-- PomoPal Planner (Val 2026-11-27; day view like a paper planner 2026-11-30, docs/PomoPal_planner-day-mockup.html): one page per day. Planner notes stay in this browser
      (never online); the day's timer sessions show here from the timer's log. -->
@@ -19,7 +19,9 @@
     <button id="next-day" class="page-turn r" type="button" aria-label="Day after"></button>
   </header>
 
-  <aside class="side" aria-label="Calendar and to-dos">
+  <aside class="side" aria-label="Timer, calendar and to-dos">
+    <!-- The timer inside the Planner (v23, Val 2026-12-01): the same timer page, compact. -->
+    <div class="timer-slot"><iframe id="timer-frame" src="index.html?in=planner" title="Focus timer"></iframe></div>
     <div id="calendar" class="cal">
       <div class="cal-head"><button id="month-prev" class="text-link" type="button" aria-label="Month before">‹</button><strong id="month-name"></strong><button id="month-next" class="text-link" type="button" aria-label="Month after">›</button></div>
       <div id="cal-grid" class="cal-grid" role="grid"></div>
@@ -75,5 +77,5 @@
     <p id="save-state" class="save-state" aria-live="polite"></p>
   </main>
 </div>
-<script src="web-log.js?v=v22"></script><script src="web-notes.js?v=v22"></script><script src="web-docx.js?v=v22"></script><script src="web-planner.js?v=v22"></script>
+<script src="web-log.js?v=v23"></script><script src="web-notes.js?v=v23"></script><script src="web-docx.js?v=v23"></script><script src="web-planner.js?v=v23"></script>
 </body></html>
