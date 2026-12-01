@@ -8,10 +8,12 @@
     const realSetInterval = win.setInterval.bind(win);
     const realClearInterval = win.clearInterval.bind(win);
     const entries = new Map();
+    let newest = null;
 
     win.setInterval = function setCatchUpInterval(fn, delay, ...args) {
       if (delay !== 1000 || typeof fn !== 'function') return realSetInterval(fn, delay, ...args);
       const entry = { last: now(), active: true };
+      newest = entry;
       entry.run = () => {
         let missed = Math.floor((now() - entry.last) / 1000);
         if (missed < 1) return;
@@ -41,7 +43,14 @@
     });
     // The pop-out timer calls this from its own (visible) window, so the time keeps
     // moving even while this tab is in the background.
-    return { catchUpNow };
+    // skip(seconds): the newest 1-second clock (the timer just started) catches up that many
+    // seconds at once — how a running timer picks up where it was after a reload (v20).
+    const skip = (seconds) => {
+      if (!newest?.active || !(seconds > 0)) return;
+      newest.last -= Math.floor(seconds) * 1000;
+      newest.run();
+    };
+    return { catchUpNow, skip };
   }
 
   function createBridge({ store, getCategory, onTimerState = () => {}, onRecorded = () => {}, onMiniMode = () => {}, createSession }) {
@@ -80,7 +89,9 @@
       miniListeners: [],
     };
     window.PomoWebState = state;
-    state.catchUpNow = installCatchUpInterval(window, document).catchUpNow;
+    const clock = installCatchUpInterval(window, document);
+    state.catchUpNow = clock.catchUpNow;
+    state.skip = clock.skip;
     window.pomoDesktop = createBridge({
       store: log.createStore(localStorage),
       getCategory: () => state.category,

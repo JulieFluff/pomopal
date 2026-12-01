@@ -925,7 +925,56 @@
       refresh();
     }
   });
+  // ---- A running timer survives a reload or an update (v20, Val 2026-11-30) ----
+  // Where it was is kept in this browser every few seconds and when the tab is left; on
+  // opening again it carries on from there (quietly: no start sound). Its notes are already
+  // kept in the notes box. If time ran out while the page was closed, it's logged on opening,
+  // with the note card as usual. Older than 12 hours: not restarted (the notes stay).
+  const RUNNING_KEY = 'pomopal.web.running';
+  let restoring = false;
+  function saveRunning(catchUp = false) {
+    if (restoring) return;
+    try {
+      if (state.status !== 'running' && state.status !== 'paused') { localStorage.removeItem(RUNNING_KEY); return; }
+      if (catchUp && state.status === 'running') state.catchUpNow?.();
+      if (state.status !== 'running' && state.status !== 'paused') { localStorage.removeItem(RUNNING_KEY); return; }
+      localStorage.setItem(RUNNING_KEY, JSON.stringify({ status: state.status, minutes: plannedMinutes, remaining: secondsOf(timeEl.textContent), at: Date.now() }));
+    } catch { /* storage blocked: the timer still runs */ }
+  }
+  function restoreRunning() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(RUNNING_KEY) || 'null'); } catch { saved = null; }
+    if (!saved || !['running', 'paused'].includes(saved.status) || state.status !== 'ready') return;
+    const minutes = Number(saved.minutes);
+    const away = Math.max(0, (Date.now() - Number(saved.at || 0)) / 1000);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180 || away > 12 * 3600) { localStorage.removeItem(RUNNING_KEY); return; }
+    let remaining = Math.min(minutes * 60, Math.max(0, Number(saved.remaining) || 0));
+    if (saved.status === 'running') remaining -= away;
+    remaining = Math.max(0, Math.round(remaining));
+    const mute = $('#mute-toggle');
+    const wasMuted = mute.getAttribute('aria-pressed') === 'true';
+    restoring = true;
+    try {
+      if (!wasMuted) mute.click(); // no start sound for a timer that was already going
+      $('#custom-minutes').value = String(minutes);
+      if (customForm.requestSubmit) customForm.requestSubmit();
+      else customForm.dispatchEvent(new Event('submit', { cancelable: true }));
+      $('#start-stop').click();
+      if (state.status === 'running') state.skip?.(minutes * 60 - remaining);
+      if (saved.status === 'paused' && state.status === 'running') $('#start-stop').click();
+    } finally {
+      if (!wasMuted && mute.getAttribute('aria-pressed') === 'true') mute.click();
+      restoring = false;
+    }
+    saveRunning();
+  }
+  state.listeners.push(() => saveRunning());
+  window.setInterval(() => saveRunning(true), 5000);
+  window.addEventListener('pagehide', () => saveRunning(true));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveRunning(true); });
+
   showView('timer');
   refresh();
   refreshClock();
+  restoreRunning();
 })();

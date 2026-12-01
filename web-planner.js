@@ -3,6 +3,7 @@
 // (shown at the top of the next day).
 // Planner notes are kept in this browser's IndexedDB only; they never go online.
 // Every change saves on its own (half a second after typing stops, and when the tab is left).
+// v20: the chosen OneDrive folder is their home too — days open from it, and versions merge.
 (function initWebPlanner(globalScope) {
   const DB_NAME = 'pomopal-planner';
   const STORE = 'days';
@@ -54,6 +55,62 @@
     const d = normaliseDay(day, day?.date || '');
     return !d.frog.text.trim() && d.top3.every((t) => !t.text.trim()) && d.todos.every((t) => !t.text.trim())
       && d.entries.every(blankEntry) && !d.tomorrow.trim();
+  }
+
+  // ---- Nothing gets lost (v20, Val 2026-11-30) ----
+  // Two versions of a day (this browser and the folder's backup): `main` is kept, and
+  // anything only `other` has is added — empty Frog/Top 3/Focus for tomorrow filled, missing
+  // to-dos and journal entries added. Returns { day, added }.
+  function mergeDays(main, other) {
+    const a = normaliseDay(main, main?.date || other?.date || '');
+    const b = normaliseDay(other, a.date);
+    let added = false;
+    const fill = (x, y) => { if (!x.text.trim() && y.text.trim()) { added = true; return { ...y }; } return x; };
+    const frog = fill(a.frog, b.frog);
+    const top3 = a.top3.map((t, i) => fill(t, b.top3[i]));
+    const todos = [...a.todos];
+    b.todos.forEach((t) => {
+      if (!t.text.trim() || todos.some((x) => x.id === t.id || x.text.trim() === t.text.trim())) return;
+      todos.push(t);
+      added = true;
+    });
+    const entries = [...a.entries];
+    b.entries.forEach((e) => {
+      if (blankEntry(e)) return;
+      const i = entries.findIndex((x) => x.id === e.id);
+      if (i === -1) {
+        if (entries.some((x) => x.text === e.text && x.title === e.title)) return;
+        entries.push(e);
+        added = true;
+      } else if (blankEntry(entries[i])) { entries[i] = e; added = true; }
+    });
+    if (added) entries.sort((x, y) => String(x.at || '').localeCompare(String(y.at || '')));
+    let { tomorrow } = a;
+    if (!tomorrow.trim() && b.tomorrow.trim()) { tomorrow = b.tomorrow; added = true; }
+    return { day: { ...a, frog, top3, todos, entries, tomorrow }, added };
+  }
+
+  // What a day holds, to compare two versions (the save time left out).
+  function contentOf(day) {
+    const d = normaliseDay(day, day?.date || '');
+    const { updatedAt, ...rest } = d;
+    return JSON.stringify({ ...rest, entries: d.entries.filter((e) => !blankEntry(e)) });
+  }
+
+  // True when `after` has lost something `before` had: a Frog, Top 3 or Focus for tomorrow
+  // emptied, a to-do or entry gone, or an entry cut by more than half (and 200+ letters).
+  function dropsSomething(before, after) {
+    const a = normaliseDay(before, before?.date || '');
+    const b = normaliseDay(after, a.date);
+    const gone = (x, y) => Boolean(x.text.trim()) && !y.text.trim();
+    if (gone(a.frog, b.frog) || a.top3.some((t, i) => gone(t, b.top3[i])) || (a.tomorrow.trim() && !b.tomorrow.trim())) return true;
+    if (a.todos.some((t) => t.text.trim() && !b.todos.some((x) => (x.id === t.id || x.text.trim() === t.text.trim()) && x.text.trim()))) return true;
+    return a.entries.some((e) => {
+      if (blankEntry(e)) return false;
+      const now = b.entries.find((x) => x.id === e.id);
+      if (!now || blankEntry(now)) return true;
+      return now.text.length < e.text.length / 2 && e.text.length - now.text.length >= 200;
+    });
   }
 
   // The latest "Focus for tomorrow" written on one of the 7 days before `date`.
@@ -172,7 +229,8 @@
     };
   }
 
-  const exportsObject = { dayKey, shiftDay, emptyDay, normaliseDay, isEmptyDay, carriedFocus, sessionsOn, dayTitle, imagesIn, IMAGE_LINE, daySections, fileNameFor, BACKUP_DIR, idbBackend, memoryBackend };
+  const EARLIER_DIR = 'Earlier versions'; // inside the backup folder (v20)
+  const exportsObject = { dayKey, shiftDay, emptyDay, normaliseDay, isEmptyDay, carriedFocus, sessionsOn, dayTitle, imagesIn, IMAGE_LINE, daySections, fileNameFor, BACKUP_DIR, EARLIER_DIR, mergeDays, contentOf, dropsSomething, idbBackend, memoryBackend };
   if (typeof module !== 'undefined' && module.exports) module.exports = exportsObject;
   globalScope.PomoPlanner = exportsObject;
 
@@ -570,6 +628,11 @@
   async function openDay(key) {
     await flush();
     current = key;
+    // The folder is the Planner's home (v20): the day's backup there is read first, so a day
+    // written on another computer, or lost from this browser, opens with all its notes.
+    if (folder.state === 'on') {
+      try { await folderWork(async () => pullDay(key, await backupDir())); } catch { /* the browser's copy still opens */ }
+    }
     let stored;
     try { stored = await backend.get(key); } catch { problem('Planner notes can\'t be opened in this browser right now. Nothing was changed.'); return; }
     day = normaliseDay(stored, key);
@@ -664,6 +727,92 @@
 
   async function exportedRecords() { return (await backend.getSetting('exported')) || {}; }
 
+  // Folder work runs one job at a time, so reading and writing a day's files never cross.
+  let folderChain = Promise.resolve();
+  function folderWork(job) {
+    const next = folderChain.then(job);
+    folderChain = next.catch(() => {});
+    return next;
+  }
+  async function backupDir(create = false) {
+    try { return await folder.handle.getDirectoryHandle(BACKUP_DIR, { create }); } catch (error) {
+      if (create) throw error;
+      return null;
+    }
+  }
+  async function readBackup(dir, date) {
+    if (!dir) return null;
+    try {
+      const data = JSON.parse(await (await (await dir.getFileHandle(`${date}.json`)).getFile()).text());
+      return data?.day?.date === date ? data : null;
+    } catch { return null; }
+  }
+  async function restoreImages(backup, date) {
+    for (const [id, image] of Object.entries(backup?.images || {})) {
+      if (!(await backend.getImage(id))) await backend.putImage({ id, ...image, day: date });
+    }
+  }
+  // Before a backup is replaced by one with less in it, the old one is kept in
+  // "PomoPal backup/Earlier versions" (v20).
+  async function keepEarlier(dir, date, backup) {
+    const when = new Date(backup.savedAt || Date.now());
+    const stamp = Number.isNaN(when.getTime()) ? 'earlier' : `${dayKey(when)} ${pad(when.getHours())}.${pad(when.getMinutes())}.${pad(when.getSeconds())}`;
+    const earlier = await dir.getDirectoryHandle(EARLIER_DIR, { create: true });
+    await writeFile(earlier, `${date} (saved ${stamp}).json`, JSON.stringify(backup, null, 1));
+  }
+  const now = () => new Date().toISOString();
+  // The day here is now the folder's copy: it counts as saved there (no new Word copies).
+  const markRead = async (date, updatedAt) => {
+    const records = await exportedRecords();
+    records[date] = { ...(records[date] || {}), backup: updatedAt || '', updatedAt: updatedAt || '' };
+    await backend.putSetting('exported', records);
+    savedInfo = records;
+  };
+
+  // Brings one day in from the folder's backup, unless the backup is what this browser last
+  // wrote there. Nothing in either is lost: the two are merged. True when this browser changed.
+  async function pullDay(date, dir) {
+    const backup = await readBackup(dir, date);
+    if (!backup) return false;
+    const rec = (await exportedRecords())[date];
+    const theirs = String(backup.day.updatedAt || '');
+    if (rec && rec.backup === theirs) return false;
+    await restoreImages(backup, date);
+    const here = await backend.get(date);
+    if (!here || isEmptyDay(here)) {
+      if (isEmptyDay(backup.day)) return false;
+      await backend.put(backup.day);
+      await markRead(date, theirs);
+      return true;
+    }
+    if (contentOf(here) === contentOf(backup.day)) { await markRead(date, theirs); return false; }
+    const backupNewer = theirs > String(here.updatedAt || '');
+    const { day: merged, added } = backupNewer ? mergeDays(backup.day, here) : mergeDays(here, backup.day);
+    if (contentOf(merged) === contentOf(here)) { queueExport(date); return false; } // this browser has it all: the folder gets it
+    if (backupNewer && !added) {
+      await backend.put(backup.day); // the folder's newer copy, which has everything this one had
+      await markRead(date, theirs);
+      return true;
+    }
+    await backend.put({ ...merged, date, updatedAt: now() });
+    queueExport(date);
+    return true;
+  }
+
+  // Every day in the folder's backup (when the folder is connected, and with Restore).
+  async function pullAll() {
+    const dir = await backupDir();
+    if (!dir) return { changed: 0, current: false };
+    let changed = 0;
+    let currentChanged = false;
+    for await (const [name, handle] of dir.entries()) {
+      const date = /^(\d{4}-\d{2}-\d{2})\.json$/.exec(name)?.[1];
+      if (!date || handle.kind !== 'file' || (date === current && dirty)) continue;
+      if (await pullDay(date, dir)) { changed += 1; if (date === current) currentChanged = true; }
+    }
+    return { changed, current: currentChanged };
+  }
+
   async function writeFile(dir, name, data) {
     const handle = await dir.getFileHandle(name, { create: true });
     const writable = await handle.createWritable();
@@ -675,10 +824,12 @@
   // How a file in the folder stands: 'none' (not there), 'ours' (as PomoPal left it: same date
   // and size, or the same words — OneDrive or company settings may add hidden details), or
   // 'edited' (its words were changed outside PomoPal, or PomoPal has no record of it).
-  async function fileState(name, known) {
+  async function fileState(name, known, checks = []) {
     let file;
     try { file = await (await folder.handle.getFileHandle(name)).getFile(); } catch { return 'none'; }
-    if (!known) return 'edited';
+    // No record of it (e.g. this browser was cleared), but it already has exactly these words: nothing to lose (v20).
+    // Also when its words are what the folder's backup of this day would give: PomoPal wrote it.
+    if (!known) return checks.filter(Boolean).includes(await globalScope.PomoDocx.textCheck(new Uint8Array(await file.arrayBuffer()))) ? 'ours' : 'edited';
     if (file.lastModified === known.modified && file.size === known.size) return 'ours';
     if (known.check && (await globalScope.PomoDocx.textCheck(new Uint8Array(await file.arrayBuffer()))) === known.check) return 'ours';
     return 'edited';
@@ -686,43 +837,70 @@
 
   // Writes one day's Word file and backup. Returns a note for the day, or ''.
   async function exportDay(date) {
-    const stored = await backend.get(date);
+    let stored = await backend.get(date);
     if (!stored) return '';
+    const dir = await backupDir(true);
+    // v20: a backup is never replaced by one with less in it. A backup this browser didn't
+    // write (another computer, or this browser was cleared) is merged in first; an old backup
+    // is kept in Earlier versions whenever the new one drops something.
+    const existing = await readBackup(dir, date);
+    let backupCheck = '';
+    if (existing) {
+      try { backupCheck = await globalScope.PomoDocx.textCheck(globalScope.PomoDocx.dayDocument(daySections(existing.day, readSessions(), existing.images || {}))); } catch { backupCheck = ''; }
+      const ours = (await exportedRecords())[date]?.backup === String(existing.day.updatedAt || '');
+      if (!ours) {
+        await restoreImages(existing, date);
+        const backupNewer = String(existing.day.updatedAt || '') > String(stored.updatedAt || '');
+        const { day: merged } = backupNewer ? mergeDays(existing.day, stored) : mergeDays(stored, existing.day);
+        if (contentOf(merged) !== contentOf(stored)) {
+          stored = { ...merged, date, updatedAt: now() };
+          await backend.put(stored);
+          if (date === current && !dirty) { day = normaliseDay(stored, date); renderDay(); }
+          channel?.postMessage({ saved: date });
+        }
+      }
+      if (contentOf(existing.day) !== contentOf(stored) && (!ours || dropsSomething(existing.day, stored))) await keepEarlier(dir, date, existing);
+    }
     const d = normaliseDay(stored, date);
     const images = {};
     for (const id of d.entries.flatMap((e) => imagesIn(e.text))) {
       const image = await backend.getImage(id);
       if (image) images[id] = { type: image.type, dataUrl: image.dataUrl };
     }
-    const backupDir = await folder.handle.getDirectoryHandle(BACKUP_DIR, { create: true });
-    await writeFile(backupDir, `${date}.json`, JSON.stringify({ format: 1, savedAt: new Date().toISOString(), day: stored, images }, null, 1));
+    await writeFile(dir, `${date}.json`, JSON.stringify({ format: 1, savedAt: new Date().toISOString(), day: stored, images }, null, 1));
     const records = await exportedRecords();
-    if (isEmptyDay(d)) return '';
+    records[date] = { ...(records[date] || {}), backup: String(stored.updatedAt || '') };
+    if (isEmptyDay(d)) { await backend.putSetting('exported', records); savedInfo = records; return ''; }
     const old = records[date] || {};
     // Records from before v19 knew only the main file's date and size.
     const files = old.files || (old.modified !== undefined ? { [fileNameFor(date)]: { modified: old.modified, size: old.size, check: '' } } : {});
     const docx = globalScope.PomoDocx.dayDocument(daySections(d, readSessions(), images));
     const check = await globalScope.PomoDocx.textCheck(docx);
     let name = fileNameFor(date);
-    if ((await fileState(name, files[name])) === 'edited') {
+    if ((await fileState(name, files[name], [check, backupCheck])) === 'edited') {
       name = copyNameFor(date);
-      if ((await fileState(name, files[name])) === 'edited') {
+      if ((await fileState(name, files[name], [check, backupCheck])) === 'edited') {
+        await backend.putSetting('exported', records);
+        savedInfo = records;
         return `This day's Word files were both changed outside PomoPal, so neither was replaced. Your notes are safe here.`;
       }
     }
     const file = await writeFile(folder.handle, name, docx);
     files[name] = { modified: file.lastModified, size: file.size, check };
-    records[date] = { updatedAt: stored.updatedAt || '', files, savedTo: name, at: new Date().toISOString() };
+    records[date] = { ...records[date], updatedAt: stored.updatedAt || '', files, savedTo: name, at: new Date().toISOString() };
     await backend.putSetting('exported', records);
     savedInfo = records;
     return '';
   }
 
-  async function runExports() {
+  const runExports = () => folderWork(runExportsNow);
+  async function runExportsNow() {
     if (folder.state !== 'on') return;
     const dates = [...pendingExport];
     pendingExport.clear();
     for (const date of dates) {
+      // The day being typed in goes once typing pauses (so the folder's notes merge in safely).
+      if (date === current && dirty) { queueExport(date); continue; }
       try {
         const note = await exportDay(date);
         if (note) dayProblems.set(date, note); else dayProblems.delete(date);
@@ -765,7 +943,13 @@
     folder.note = '';
     try { savedInfo = await exportedRecords(); } catch { savedInfo = {}; }
     renderFolder();
-    if (folder.state === 'on') await catchUp();
+    if (folder.state !== 'on') return;
+    // Every day in the folder comes in first (v20), then this browser's changes go out.
+    let pulled = { changed: 0, current: false };
+    try { pulled = await folderWork(pullAll); } catch { /* saving still goes on */ }
+    if (pulled.current && !dirty) await openDay(current);
+    else if (pulled.changed) renderRecent();
+    await catchUp();
   }
 
   $('#folder-link').addEventListener('click', async () => {
@@ -787,31 +971,20 @@
     $('#folder-more').textContent = open ? 'Less' : 'More';
     $('#folder-more').setAttribute('aria-expanded', String(open));
   });
+  // Restore: every day in the folder's backup, merged in (never replaces newer notes).
   $('#restore-link').addEventListener('click', async () => {
     if (folder.state !== 'on') return;
     await flush();
-    let restored = 0;
+    let pulled;
     try {
-      const dir = await folder.handle.getDirectoryHandle(BACKUP_DIR);
-      for await (const [name, handle] of dir.entries()) {
-        if (!/^\d{4}-\d{2}-\d{2}\.json$/.test(name) || handle.kind !== 'file') continue;
-        let backup;
-        try { backup = JSON.parse(await (await handle.getFile()).text()); } catch { continue; }
-        const saved = backup?.day;
-        if (!saved?.date) continue;
-        const here = await backend.get(saved.date);
-        if (here && String(here.updatedAt || '') >= String(saved.updatedAt || '')) continue;
-        for (const [id, image] of Object.entries(backup.images || {})) {
-          if (!(await backend.getImage(id))) await backend.putImage({ id, ...image, day: saved.date });
-        }
-        await backend.put(saved);
-        restored += 1;
-      }
+      if (!(await backupDir())) throw new Error('no backup');
+      pulled = await folderWork(pullAll);
     } catch {
       folder.note = 'nothing to restore in this folder';
       renderFolder();
       return;
     }
+    const restored = pulled.changed;
     folder.note = restored ? `restored ${restored} ${restored === 1 ? 'day' : 'days'}` : 'nothing older to restore — your notes here are up to date';
     renderFolder();
     await openDay(current);

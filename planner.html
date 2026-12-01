@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'">
-  <title>Planner</title><link rel="icon" href="assets/icons/mug.svg"><link rel="stylesheet" href="web.css?v=v19"><link rel="stylesheet" href="planner.css?v=v19">
+  <title>Planner</title><link rel="icon" href="assets/icons/mug.svg"><link rel="stylesheet" href="web.css?v=v20"><link rel="stylesheet" href="planner.css?v=v20">
 </head>
 <!-- PomoPal Planner (Val 2026-11-27; day view like a paper planner 2026-11-30, docs/PomoPal_planner-day-mockup.html): one page per day. Planner notes stay in this browser
      (never online); the day's timer sessions show here from the timer's log. -->
@@ -43,7 +43,7 @@
       <p id="folder-day" class="folder-state folder-day"></p>
       <p id="folder-note" class="folder-state"></p>
       <p class="folder-links"><button id="folder-link" class="text-link" type="button" hidden></button><button id="folder-more" class="text-link" type="button" aria-expanded="false" hidden>More</button></p>
-      <p class="folder-help">Change folder: save to a different folder. Restore: brings back days from this folder's backup, e.g. on a new computer; it never replaces newer notes.</p>
+      <p class="folder-help">Days open from this folder, so notes from another computer show here too. Change folder: save to a different folder. Restore: brings every day in now; it never replaces newer notes. Older copies are kept in PomoPal backup › Earlier versions.</p>
       <p class="folder-links"><button id="restore-link" class="text-link" type="button" hidden>Restore from folder</button></p>
     </div>
   </aside>
@@ -69,5 +69,5 @@
     <p id="save-state" class="save-state" aria-live="polite"></p>
   </main>
 </div>
-<script src="web-log.js?v=v19"></script><script src="web-notes.js?v=v19"></script><script src="web-docx.js?v=v19"></script><script src="web-planner.js?v=v19"></script>
+<script src="web-log.js?v=v20"></script><script src="web-notes.js?v=v20"></script><script src="web-docx.js?v=v20"></script><script src="web-planner.js?v=v20"></script>
 </body></html>
