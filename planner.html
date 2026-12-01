@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'">
-  <title>Planner</title><link rel="icon" href="assets/icons/mug.svg"><link rel="stylesheet" href="web.css?v=v21"><link rel="stylesheet" href="planner.css?v=v21">
+  <title>Planner</title><link rel="icon" href="assets/icons/mug.svg"><link rel="stylesheet" href="web.css?v=v22"><link rel="stylesheet" href="planner.css?v=v22">
 </head>
 <!-- PomoPal Planner (Val 2026-11-27; day view like a paper planner 2026-11-30, docs/PomoPal_planner-day-mockup.html): one page per day. Planner notes stay in this browser
      (never online); the day's timer sessions show here from the timer's log. -->
@@ -27,6 +27,11 @@
     <section id="carried" class="carried" hidden>
       <p class="label" id="carried-label"></p>
       <div id="carried-text" class="note-view"></div>
+    </section>
+    <section class="meetings" aria-labelledby="meetings-label">
+      <p class="side-head"><span class="label" id="meetings-label">Meetings</span><button id="meeting-sound" class="text-link" type="button" aria-pressed="true" aria-label="Meeting chime is on">🔔 On</button></p>
+      <div id="meetings"></div>
+      <button id="add-meeting" class="text-link" type="button">Add a meeting</button>
     </section>
     <section aria-labelledby="todos-label">
       <p class="label" id="todos-label">Focus to-dos</p>
@@ -58,6 +63,7 @@
 
   <main class="day" aria-labelledby="day-title">
     <p id="store-problem" class="store-problem" role="alert" hidden></p>
+    <p id="clock" class="clock" aria-label="Time now"></p>
     <section class="day-time" aria-labelledby="time-label">
       <p class="time-line"><span><span class="label" id="time-label">Time</span><span id="time-total"></span></span><button id="time-toggle" class="text-link" type="button" aria-expanded="false" hidden>Show</button></p>
       <div id="time-list" class="time-list" hidden></div>
@@ -69,5 +75,5 @@
     <p id="save-state" class="save-state" aria-live="polite"></p>
   </main>
 </div>
-<script src="web-log.js?v=v21"></script><script src="web-notes.js?v=v21"></script><script src="web-docx.js?v=v21"></script><script src="web-planner.js?v=v21"></script>
+<script src="web-log.js?v=v22"></script><script src="web-notes.js?v=v22"></script><script src="web-docx.js?v=v22"></script><script src="web-planner.js?v=v22"></script>
 </body></html>

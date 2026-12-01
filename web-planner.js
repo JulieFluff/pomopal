@@ -24,7 +24,7 @@
   const shiftDay = (key, by) => { const date = dateOf(key); date.setDate(date.getDate() + by); return dayKey(date); };
 
   function emptyDay(date) {
-    return { date, frog: { text: '', done: false }, top3: [0, 1, 2].map(() => ({ text: '', done: false })), todos: [], entries: [], tomorrow: '' };
+    return { date, frog: { text: '', done: false }, top3: [0, 1, 2].map(() => ({ text: '', done: false })), meetings: [], todos: [], entries: [], tomorrow: '' };
   }
 
   // Fills in anything missing, so older or partial days always open.
@@ -42,19 +42,22 @@
       date,
       frog: item(day.frog),
       top3: [0, 1, 2].map((i) => item(day.top3?.[i])),
+      // Meetings (v22, Val 2026-11-30): a name and a start time ("HH:MM").
+      meetings: Array.isArray(day.meetings) ? day.meetings.map((m) => ({ id: String(m?.id || newId()), text: String(m?.text || ''), time: TIME.test(String(m?.time || '')) ? m.time : '' })) : [],
       todos: Array.isArray(day.todos) ? day.todos.map((t) => ({ ...item(t), id: String(t?.id || Math.random().toString(36).slice(2)) })) : [],
       entries,
       tomorrow: String(day.tomorrow || ''),
     };
   }
 
+  const TIME = /^\d{2}:\d{2}$/;
   const blankEntry = (e) => !String(e?.title || '').trim() && !String(e?.text || '').trim();
   const imagesIn = (text) => String(text || '').split('\n').map((l) => IMAGE_LINE.exec(l.trim())?.[1]).filter(Boolean);
 
   function isEmptyDay(day) {
     const d = normaliseDay(day, day?.date || '');
     return !d.frog.text.trim() && d.top3.every((t) => !t.text.trim()) && d.todos.every((t) => !t.text.trim())
-      && d.entries.every(blankEntry) && !d.tomorrow.trim();
+      && d.entries.every(blankEntry) && !d.tomorrow.trim() && d.meetings.every((m) => !m.text.trim());
   }
 
   // ---- Nothing gets lost (v20, Val 2026-11-30) ----
@@ -74,6 +77,12 @@
       todos.push(t);
       added = true;
     });
+    const meetings = [...a.meetings];
+    b.meetings.forEach((m) => {
+      if (!m.text.trim() || meetings.some((x) => x.id === m.id || (x.text.trim() === m.text.trim() && x.time === m.time))) return;
+      meetings.push(m);
+      added = true;
+    });
     const entries = [...a.entries];
     b.entries.forEach((e) => {
       if (blankEntry(e)) return;
@@ -87,7 +96,7 @@
     if (added) entries.sort((x, y) => String(x.at || '').localeCompare(String(y.at || '')));
     let { tomorrow } = a;
     if (!tomorrow.trim() && b.tomorrow.trim()) { tomorrow = b.tomorrow; added = true; }
-    return { day: { ...a, frog, top3, todos, entries, tomorrow }, added };
+    return { day: { ...a, frog, top3, meetings, todos, entries, tomorrow }, added };
   }
 
   // What a day holds, to compare two versions (the save time left out).
@@ -104,6 +113,7 @@
     const b = normaliseDay(after, a.date);
     const gone = (x, y) => Boolean(x.text.trim()) && !y.text.trim();
     if (gone(a.frog, b.frog) || a.top3.some((t, i) => gone(t, b.top3[i])) || (a.tomorrow.trim() && !b.tomorrow.trim())) return true;
+    if (a.meetings.some((m) => m.text.trim() && !b.meetings.some((x) => (x.id === m.id || x.text.trim() === m.text.trim()) && x.text.trim()))) return true;
     if (a.todos.some((t) => t.text.trim() && !b.todos.some((x) => (x.id === t.id || x.text.trim() === t.text.trim()) && x.text.trim()))) return true;
     return a.entries.some((e) => {
       if (blankEntry(e)) return false;
@@ -137,6 +147,19 @@
 
   const fullDate = (key) => dateOf(key).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
+  // Meetings (v22): earliest first, ones without a time last.
+  const sortMeetings = (list) => [...list].sort((a, b) => (a.time || '99').localeCompare(b.time || '99'));
+  const clockTime = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+  const NOW_MINUTES = 15; // a meeting shows red from its start for 15 minutes
+  // 'next' (still to come), 'now' (started, within 15 minutes) or 'past'; '' without a time.
+  function meetingState(time, date) {
+    if (!TIME.test(String(time || ''))) return '';
+    const [h, m] = time.split(':').map(Number);
+    const since = (date.getHours() * 60 + date.getMinutes()) - (h * 60 + m);
+    if (since < 0) return 'next';
+    return since < NOW_MINUTES ? 'now' : 'past';
+  }
+
   // A day for its Word file: what it holds, in the order of the page.
   function daySections(day, sessions, images = {}) {
     const d = normaliseDay(day, day?.date || '');
@@ -145,6 +168,8 @@
     if (d.frog.text.trim()) sections.push({ heading: 'Frog', blocks: [{ text: tick(d.frog) }] });
     const top = d.top3.filter((t) => t.text.trim());
     if (top.length) sections.push({ heading: 'Top 3', blocks: top.map((t) => ({ text: tick(t) })) });
+    const meetings = sortMeetings(d.meetings.filter((m) => m.text.trim()));
+    if (meetings.length) sections.push({ heading: 'Meetings', blocks: meetings.map((m) => ({ text: `${m.time ? `${clockTime(m.time)} ` : ''}${m.text.trim()}` })) });
     const todos = d.todos.filter((t) => t.text.trim());
     if (todos.length) sections.push({ heading: 'Focus to-dos', blocks: todos.map((t) => ({ text: tick(t) })) });
     const entries = d.entries.filter((e) => !blankEntry(e));
@@ -230,7 +255,7 @@
   }
 
   const EARLIER_DIR = 'Earlier versions'; // inside the backup folder (v20)
-  const exportsObject = { dayKey, shiftDay, emptyDay, normaliseDay, isEmptyDay, carriedFocus, sessionsOn, dayTitle, imagesIn, IMAGE_LINE, daySections, fileNameFor, BACKUP_DIR, EARLIER_DIR, mergeDays, contentOf, dropsSomething, idbBackend, memoryBackend };
+  const exportsObject = { dayKey, shiftDay, emptyDay, normaliseDay, isEmptyDay, carriedFocus, sessionsOn, dayTitle, imagesIn, IMAGE_LINE, daySections, sortMeetings, meetingState, fileNameFor, BACKUP_DIR, EARLIER_DIR, mergeDays, contentOf, dropsSomething, idbBackend, memoryBackend };
   if (typeof module !== 'undefined' && module.exports) module.exports = exportsObject;
   globalScope.PomoPlanner = exportsObject;
 
@@ -462,7 +487,7 @@
   let loaded = false; // nothing can be typed or saved until the stored day has been read
   let timeShown = false; // the day's timer sessions: a total line, the list behind Show
   const lockStatic = (locked) => {
-    ['#frog-text', '#frog-done', '#add-todo', '#new-entry'].forEach((sel) => { $(sel).disabled = locked; });
+    ['#frog-text', '#frog-done', '#add-todo', '#add-meeting', '#new-entry'].forEach((sel) => { $(sel).disabled = locked; });
     $('#tomorrow').setAttribute('contenteditable', locked ? 'false' : 'true');
   };
   lockStatic(true);
@@ -471,7 +496,7 @@
     broken = true;
     $('#store-problem').textContent = text;
     $('#store-problem').hidden = false;
-    doc.querySelectorAll('.strip input, .side .item input, .day input, .planner [contenteditable], #add-todo, #new-entry, .entry-card button').forEach((node) => {
+    doc.querySelectorAll('.strip input, .side .item input, .day input, .planner [contenteditable], #add-todo, #add-meeting, #new-entry, .entry-card button').forEach((node) => {
       if (node.tagName === 'INPUT' || node.tagName === 'BUTTON') node.disabled = true; else node.setAttribute('contenteditable', 'false');
     });
   }
@@ -522,6 +547,104 @@
     renderTodos(true);
     changed();
   }
+
+  // ---- Meetings (v22, Val 2026-11-30): a backup to Outlook's reminders ----
+  // Name, then start time. On today's page a meeting turns red at its start (for 15 minutes)
+  // with a gentle chime, once; the 🔔 link switches the chime off and on (kept in this browser).
+  function renderMeetings(focusLast = false) {
+    const rows = day.meetings.map((meeting, i) => {
+      const row = el('div', { class: 'item meeting', 'data-meeting': meeting.id });
+      const text = el('input', { type: 'text', class: 'line', placeholder: 'Meeting', 'aria-label': `Meeting ${i + 1}` });
+      text.value = meeting.text;
+      text.addEventListener('input', () => { meeting.text = text.value; changed(); });
+      text.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); time.focus(); } });
+      const time = el('input', { type: 'time', class: 'meet-time', 'aria-label': `Meeting ${i + 1} start time` });
+      time.value = meeting.time;
+      const setTime = () => { meeting.time = TIME.test(time.value) ? time.value : ''; changed(); markMeetings(); };
+      time.addEventListener('input', setTime);
+      time.addEventListener('change', setTime);
+      const remove = el('button', { type: 'button', class: 'text-link remove', 'aria-label': `Remove meeting ${i + 1}` }, '×');
+      remove.addEventListener('click', () => { day.meetings = day.meetings.filter((m) => m !== meeting); renderMeetings(); changed(); });
+      row.append(text, time, remove);
+      return { row, text };
+    });
+    $('#meetings').replaceChildren(...rows.map((r) => r.row));
+    markMeetings();
+    if (focusLast && rows.length) rows[rows.length - 1].text.focus();
+  }
+  function addMeeting() {
+    day.meetings.push({ id: newId(), text: '', time: '' });
+    renderMeetings(true);
+  }
+
+  const SOUND_KEY = 'pomopal.planner.meetingSound';
+  const CHIMED_KEY = 'pomopal.planner.chimed';
+  let meetingSound = true;
+  try { meetingSound = globalScope.localStorage.getItem(SOUND_KEY) !== 'off'; } catch { /* on */ }
+  function renderSound() {
+    const link = $('#meeting-sound');
+    link.textContent = meetingSound ? '🔔 On' : '🔕 Off';
+    link.setAttribute('aria-pressed', String(meetingSound));
+    link.setAttribute('aria-label', meetingSound ? 'Meeting chime is on' : 'Meeting chime is off');
+  }
+  // Browsers only play sound after a click or key press on the page: the first one unlocks it.
+  let audio = null;
+  const AudioCtx = globalScope.AudioContext || globalScope.webkitAudioContext;
+  function unlockAudio() {
+    if (!AudioCtx) return;
+    try { audio ||= new AudioCtx(); if (audio.state === 'suspended') audio.resume(); } catch { /* no sound */ }
+  }
+  function chime() {
+    if (!meetingSound || !AudioCtx) return;
+    try {
+      audio ||= new AudioCtx();
+      if (audio.state === 'suspended') audio.resume();
+      const start = audio.currentTime + 0.05;
+      [659.25, 783.99, 1046.5].forEach((frequency, i) => { // three soft rising notes
+        const osc = audio.createOscillator();
+        const gain = audio.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = frequency;
+        const at = start + i * 0.28;
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(0.18, at + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.9);
+        osc.connect(gain).connect(audio.destination);
+        osc.start(at);
+        osc.stop(at + 0.95);
+      });
+    } catch { /* no sound */ }
+  }
+  const clockNow = () => (typeof globalScope.PomoPlannerClock === 'function' ? globalScope.PomoPlannerClock() : new Date());
+  function chimedToday(date) {
+    try {
+      const saved = JSON.parse(globalScope.localStorage.getItem(CHIMED_KEY) || '{}');
+      return saved.date === date && Array.isArray(saved.keys) ? saved.keys : [];
+    } catch { return []; }
+  }
+  // Red / muted on today's page, and the chime for a meeting that has just started.
+  function markMeetings() {
+    const nowDate = clockNow();
+    const isToday = current === dayKey(nowDate);
+    const chimed = chimedToday(dayKey(nowDate));
+    let ring = false;
+    day.meetings.forEach((meeting) => {
+      const row = doc.querySelector(`[data-meeting="${meeting.id}"]`);
+      const state = isToday && meeting.text.trim() ? meetingState(meeting.time, nowDate) : '';
+      row?.classList.toggle('now', state === 'now');
+      row?.classList.toggle('past', state === 'past');
+      const key = `${meeting.id}@${meeting.time}`;
+      if (state === 'now' && !chimed.includes(key)) { chimed.push(key); ring = true; }
+    });
+    if (ring) {
+      try { globalScope.localStorage.setItem(CHIMED_KEY, JSON.stringify({ date: dayKey(nowDate), keys: chimed })); } catch { /* chimes again after a reload */ }
+      chime();
+    }
+  }
+  function renderClock() {
+    $('#clock').textContent = clockNow().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  function tickMeetings() { renderClock(); markMeetings(); }
 
   function readSessions() {
     try { return log.parseSessions(globalScope.localStorage.getItem(SESSIONS_KEY)); } catch { return []; }
@@ -614,6 +737,8 @@
     $('#frog-done').checked = day.frog.done;
     $('.slot.frog .item').classList.toggle('done', day.frog.done);
     renderTop3();
+    day.meetings = sortMeetings(day.meetings); // earliest first when the day opens (not while typing)
+    renderMeetings();
     renderTodos();
     // Newest entry open, earlier ones closed to a one-line preview (keeps the day tidy).
     openEntries.clear();
@@ -657,7 +782,7 @@
     if (!dirty || broken) return;
     day.entries.forEach((entry) => { const editor = editors.get(entry.id); if (editor) entry.text = editor.value; });
     day.tomorrow = tomorrow.value;
-    const toSave = { ...day, entries: day.entries.filter((e) => !blankEntry(e)), updatedAt: new Date().toISOString() };
+    const toSave = { ...day, meetings: day.meetings.filter((m) => m.text.trim() || m.time), entries: day.entries.filter((e) => !blankEntry(e)), updatedAt: new Date().toISOString() };
     dirty = false;
     try {
       await backend.put(JSON.parse(JSON.stringify(toSave)));
@@ -674,6 +799,18 @@
   $('#frog-text').addEventListener('input', () => { day.frog.text = $('#frog-text').value; changed(); });
   $('#frog-done').addEventListener('change', () => { day.frog.done = $('#frog-done').checked; $('.slot.frog .item').classList.toggle('done', day.frog.done); changed(); });
   $('#add-todo').addEventListener('click', addTodo);
+  $('#add-meeting').addEventListener('click', addMeeting);
+  $('#meeting-sound').addEventListener('click', () => {
+    meetingSound = !meetingSound;
+    try { globalScope.localStorage.setItem(SOUND_KEY, meetingSound ? 'on' : 'off'); } catch { /* this visit only */ }
+    renderSound();
+    if (meetingSound) { unlockAudio(); chime(); } // a sample, so you know what it sounds like
+  });
+  renderSound();
+  doc.addEventListener('pointerdown', unlockAudio, true);
+  doc.addEventListener('keydown', unlockAudio, true);
+  renderClock();
+  globalScope.setInterval(tickMeetings, 5000);
   $('#new-entry').addEventListener('click', newEntry);
   tomorrow.addEventListener('input', changed);
   // ---- OneDrive folder (Val 2026-11-27): each changed day saved as a Word file, plus a backup ----
@@ -1006,6 +1143,7 @@
     if (doc.hidden) { flush().then(() => { if (pendingExport.size) runExports(); }); return; }
     applyTheme();
     renderTime();
+    tickMeetings();
     const now = dayKey(new Date());
     if (now !== today) { const wasToday = current === today; today = now; if (wasToday && !dirty) openDay(now); else renderDay(); }
   });
@@ -1042,5 +1180,6 @@
   });
   // For tests: lets a check wait for the save that typing started.
   globalScope.PomoPlannerFlush = flush;
+  globalScope.PomoPlannerTick = tickMeetings;
   globalScope.PomoPlannerExportNow = () => { globalScope.clearTimeout(exportTimer); return runExports(); };
 })(typeof window !== 'undefined' ? window : globalThis);
