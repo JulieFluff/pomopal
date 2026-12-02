@@ -3,13 +3,31 @@
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'">
-  <title>Planner</title><link rel="icon" href="assets/icons/mug.svg"><link rel="stylesheet" href="web.css?v=v24"><link rel="stylesheet" href="planner.css?v=v24">
+  <title>Planner</title><link rel="icon" href="assets/icons/mug.svg"><link rel="stylesheet" href="web.css?v=v25"><link rel="stylesheet" href="planner.css?v=v25">
 </head>
 <!-- PomoPal Planner (Val 2026-11-27; day view like a paper planner 2026-11-30, docs/PomoPal_planner-day-mockup.html): one page per day. Planner notes stay in this browser
      (never online); the day's timer sessions show here from the timer's log. -->
 <body class="web planner-page">
 <div class="planner">
-  <p class="brand">Planner<small>PomoPal</small></p>
+  <!-- Top bar (v25, Val 2026-12-02, docs/PomoPal_planner-top-bar-mockup.html): frog logo, the timer in one row,
+       then light/dark and the save folder on the right. -->
+  <div class="topbar">
+    <span class="logo" role="img" aria-label="PomoPal Planner"></span>
+    <iframe id="timer-frame" src="index.html?in=planner" title="Focus timer"></iframe>
+    <div class="app-icons">
+      <button id="planner-theme" class="icon-button theme-icon" type="button" aria-label="Switch to dark mode" aria-pressed="false" title="Dark"></button>
+      <button id="folder-btn" class="icon-button folder-icon" type="button" aria-expanded="false" aria-controls="folder-box" aria-label="Save folder" title="Save folder" data-state="none"><i class="folder-dot"></i></button>
+      <!-- Save folder box: opens from the folder icon. -->
+      <div id="folder-box" class="folder" aria-live="polite" hidden>
+        <p class="label" id="folder-title">Save folder</p>
+        <p id="folder-state" class="folder-state"></p>
+        <p id="folder-day" class="folder-state folder-day"></p>
+        <p id="folder-note" class="folder-state"></p>
+        <p class="folder-help">Days open from this folder, so notes from another computer show here too. Restore brings every day in now; it never replaces newer notes. Older copies are kept in PomoPal backup › Earlier versions.</p>
+        <p class="folder-links"><button id="folder-link" class="text-link" type="button" hidden></button><button id="restore-link" class="text-link" type="button" hidden>Restore from folder</button></p>
+      </div>
+    </div>
+  </div>
   <header class="turn">
     <button id="prev-day" class="page-turn" type="button" aria-label="Day before"></button>
     <div class="date">
@@ -19,9 +37,11 @@
     <button id="next-day" class="page-turn r" type="button" aria-label="Day after"></button>
   </header>
 
-  <aside class="side" aria-label="Timer, calendar and to-dos">
-    <!-- The timer inside the Planner (v23, Val 2026-12-01): the same timer page, compact. -->
-    <div class="timer-slot"><iframe id="timer-frame" src="index.html?in=planner" title="Focus timer"></iframe></div>
+  <aside class="side" aria-label="Calendar and to-dos">
+    <!-- Work / Personal (v25, Val 2026-12-02): two separate planners, and the timer's Work / Personal too. -->
+    <div id="book" class="book" role="group" aria-label="Work or Personal">
+      <button type="button" data-book="dayjob" aria-pressed="false">Work</button><button type="button" data-book="personal" aria-pressed="false">Personal</button>
+    </div>
     <div id="calendar" class="cal">
       <div class="cal-head"><button id="month-prev" class="text-link" type="button" aria-label="Month before">‹</button><strong id="month-name"></strong><button id="month-next" class="text-link" type="button" aria-label="Month after">›</button></div>
       <div id="cal-grid" class="cal-grid" role="grid"></div>
@@ -44,15 +64,6 @@
       <p class="label" id="tomorrow-label">Focus for tomorrow</p>
       <div id="tomorrow" aria-labelledby="tomorrow-label" data-placeholder="What to pick up next"></div>
     </section>
-    <div class="folder" aria-live="polite">
-      <p class="label">OneDrive folder</p>
-      <p id="folder-state" class="folder-state"></p>
-      <p id="folder-day" class="folder-state folder-day"></p>
-      <p id="folder-note" class="folder-state"></p>
-      <p class="folder-links"><button id="folder-link" class="text-link" type="button" hidden></button><button id="folder-more" class="text-link" type="button" aria-expanded="false" hidden>More</button></p>
-      <p class="folder-help">Days open from this folder, so notes from another computer show here too. Change folder: save to a different folder. Restore: brings every day in now; it never replaces newer notes. Older copies are kept in PomoPal backup › Earlier versions.</p>
-      <p class="folder-links"><button id="restore-link" class="text-link" type="button" hidden>Restore from folder</button></p>
-    </div>
   </aside>
 
   <section class="strip" aria-label="Frog and Top 3">
@@ -76,8 +87,8 @@
     </section>
     <p id="save-state" class="save-state" aria-live="polite"></p>
     <!-- Version (Val 2026-12-01): the build writes it here, as on the timer page. -->
-    <p id="app-version" class="app-version">v24 · 1 Dec 2026</p>
+    <p id="app-version" class="app-version">v25 · 2 Dec 2026</p>
   </main>
 </div>
-<script src="web-log.js?v=v24"></script><script src="web-notes.js?v=v24"></script><script src="web-docx.js?v=v24"></script><script src="web-planner.js?v=v24"></script>
+<script src="web-log.js?v=v25"></script><script src="web-notes.js?v=v25"></script><script src="web-docx.js?v=v25"></script><script src="web-planner.js?v=v25"></script>
 </body></html>

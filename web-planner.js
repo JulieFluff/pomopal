@@ -197,9 +197,9 @@
 
   // Storage: IndexedDB in the browser. `backend` = { get(date), put(day), all(), putImage(image),
   // getImage(id) }, all promises. Screenshots are kept apart from the days, by id.
-  function idbBackend(indexedDB, { onBlocked = () => {} } = {}) {
+  function idbBackend(indexedDB, { onBlocked = () => {}, name = DB_NAME } = {}) {
     const opened = new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 3);
+      const request = indexedDB.open(name, 3);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'date' });
@@ -254,8 +254,29 @@
     };
   }
 
+  // Work and Personal are two separate planners (v25, Val 2026-12-02), each with its own days,
+  // screenshots and save folder. The notes kept before v25 stay where they are and belong to the
+  // side that was chosen the first time v25 opened in this browser (the timer's Work / Personal
+  // then); the other side gets its own storage.
+  const BOOKS = { dayjob: 'Work', personal: 'Personal' };
+  const BOOK_OWNER = 'book'; // setting in the first storage: which side it belongs to
+  function bookBackend(indexedDB, book, options = {}) {
+    const first = idbBackend(indexedDB, options);
+    const chosen = first.ready.then(async () => {
+      let owner = await first.getSetting(BOOK_OWNER);
+      if (!owner) { owner = book; await first.putSetting(BOOK_OWNER, owner); }
+      return owner === book ? first : idbBackend(indexedDB, { ...options, name: `${DB_NAME}-${book}` });
+    });
+    const call = (key) => (...args) => chosen.then((b) => b[key](...args));
+    return {
+      ready: chosen.then((b) => b.ready),
+      get: call('get'), put: call('put'), all: call('all'), putImage: call('putImage'), getImage: call('getImage'),
+      getSetting: call('getSetting'), putSetting: call('putSetting'),
+    };
+  }
+
   const EARLIER_DIR = 'Earlier versions'; // inside the backup folder (v20)
-  const exportsObject = { dayKey, shiftDay, emptyDay, normaliseDay, isEmptyDay, carriedFocus, sessionsOn, dayTitle, imagesIn, IMAGE_LINE, daySections, sortMeetings, meetingState, fileNameFor, BACKUP_DIR, EARLIER_DIR, mergeDays, contentOf, dropsSomething, idbBackend, memoryBackend };
+  const exportsObject = { dayKey, shiftDay, emptyDay, normaliseDay, isEmptyDay, carriedFocus, sessionsOn, dayTitle, imagesIn, IMAGE_LINE, daySections, sortMeetings, meetingState, fileNameFor, BACKUP_DIR, EARLIER_DIR, mergeDays, contentOf, dropsSomething, idbBackend, bookBackend, BOOKS, memoryBackend };
   if (typeof module !== 'undefined' && module.exports) module.exports = exportsObject;
   globalScope.PomoPlanner = exportsObject;
 
@@ -308,20 +329,69 @@
     mirrorTimer();
     fitTimer();
   });
-  globalScope.setInterval(() => { fitTimer(); mirrorTimer(); }, 400);
+  globalScope.setInterval(() => { fitTimer(); mirrorTimer(); renderBook(); }, 400);
 
-  // Same light/dark as the timer.
+  // Same light/dark as the timer. The button top right (v25) switches both: it uses the
+  // timer's own switch, so the setting stays in one place.
+  const PREFS_KEY = 'pomopal.preferences';
+  const themeButton = $('#planner-theme');
   const applyTheme = () => {
     let theme = 'light';
-    try { theme = JSON.parse(globalScope.localStorage.getItem('pomopal.preferences') || '{}').theme === 'dark' ? 'dark' : 'light'; } catch { /* light */ }
+    try { theme = JSON.parse(globalScope.localStorage.getItem(PREFS_KEY) || '{}').theme === 'dark' ? 'dark' : 'light'; } catch { /* light */ }
     doc.documentElement.dataset.theme = theme;
+    const dark = theme === 'dark';
+    themeButton.setAttribute('aria-pressed', String(dark));
+    themeButton.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+    themeButton.title = dark ? 'Light' : 'Dark';
   };
   applyTheme();
+  themeButton.addEventListener('click', () => {
+    const inFrame = frameDoc()?.querySelector('#theme-toggle');
+    if (inFrame) inFrame.click();
+    else {
+      try {
+        const prefs = JSON.parse(globalScope.localStorage.getItem(PREFS_KEY) || '{}');
+        prefs.theme = doc.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+        globalScope.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      } catch { /* this visit only */ }
+    }
+    applyTheme();
+  });
 
-  let backend = globalScope.PomoPlannerTestBackend || null;
+  // ---- Work / Personal (v25): which planner is open; the timer follows it ----
+  const BOOK_KEY = 'pomopal.web.category'; // the timer's Work / Personal setting
+  const readBook = () => { let b = ''; try { b = globalScope.localStorage.getItem(BOOK_KEY) || ''; } catch { /* Work */ } return Object.hasOwn(BOOKS, b) ? b : 'dayjob'; };
+  const book = readBook();
+  const bookButtons = [...doc.querySelectorAll('#book [data-book]')];
+  // While the timer runs or is paused it keeps its Work / Personal, so the switch waits too.
+  const timerLocked = () => Boolean(frameDoc()?.querySelector('.web-category [data-category]:disabled'));
+  function renderBook() {
+    const locked = timerLocked();
+    bookButtons.forEach((button) => {
+      const on = button.dataset.book === book;
+      button.classList.toggle('on', on);
+      button.setAttribute('aria-pressed', String(on));
+      button.disabled = locked && !on;
+      button.title = locked && !on ? 'Finish or reset the timer first' : '';
+    });
+  }
+  let switching = false;
+  const reloadPage = () => (typeof globalScope.PomoPlannerReload === 'function' ? globalScope.PomoPlannerReload() : globalScope.location.reload()); // tests watch it
+  async function switchBook(next) {
+    if (switching || next === book || !Object.hasOwn(BOOKS, next) || timerLocked()) return;
+    switching = true;
+    try { await flush(); } catch { /* the page asks before leaving if something is unsaved */ }
+    try { globalScope.localStorage.setItem(BOOK_KEY, next); } catch { switching = false; return; }
+    reloadPage(); // opens the other planner (the timer comes back as it was)
+  }
+  bookButtons.forEach((button) => button.addEventListener('click', () => switchBook(button.dataset.book)));
+  renderBook();
+
+  const testBackend = globalScope.PomoPlannerTestBackend;
+  let backend = (typeof testBackend === 'function' ? testBackend(book) : testBackend) || null;
   if (!backend && globalScope.indexedDB) {
     try {
-      backend = idbBackend(globalScope.indexedDB, {
+      backend = bookBackend(globalScope.indexedDB, book, {
         onBlocked: () => {
           $('#store-problem').textContent = 'PomoPal was updated: close the other Planner tabs, and this one opens.';
           $('#store-problem').hidden = false;
@@ -689,7 +759,7 @@
   }
 
   function renderTime() {
-    const list = sessionsOn(readSessions(), current);
+    const list = sessionsOn(readSessions().filter((x) => x.category === book), current); // this side's sessions (v25)
     const box = $('#time-list');
     const toggle = $('#time-toggle');
     toggle.hidden = !list.length;
@@ -865,26 +935,30 @@
   let savedInfo = {}; // what was saved, per day (the 'exported' setting)
   const dayProblems = new Map(); // day → why its Word file couldn't be saved
   const timeOf2 = (iso) => (iso ? timeOf(iso) : '');
+  // The save folder (v25, Val 2026-12-02): a folder icon top right with a dot — green saved, red
+  // not saved, grey no folder yet. Its box says where the days go, with Change folder and Restore.
+  const folderBox = $('#folder-box');
+  const folderButton = $('#folder-btn');
   function renderFolder() {
     const name = folder.handle?.name || '';
     const link = $('#folder-link');
-    const more = $('#folder-more');
     const dayLine = $('#folder-day');
     const noteLine = $('#folder-note');
+    $('#folder-title').textContent = `Save folder · ${BOOKS[book]}`;
     link.hidden = false;
-    more.hidden = true;
     dayLine.textContent = '';
     noteLine.textContent = '';
-    $('.folder').classList.remove('more-open');
     $('#restore-link').hidden = true;
+    const dot = (state, title) => { folderButton.dataset.state = state; folderButton.title = title; folderButton.setAttribute('aria-label', title); };
     if (!canPickFolder) {
       $('#folder-state').textContent = 'This browser can\'t save to a folder. Use Edge or Chrome on a computer.';
       link.hidden = true;
+      dot('none', 'Save folder: not available in this browser');
       return;
     }
-    if (folder.state === 'none') { $('#folder-state').textContent = 'Not saving to a folder yet. Each day can be saved as its own Word file.'; link.textContent = 'Choose folder…'; }
-    if (folder.state === 'paused') { $('#folder-state').textContent = `Saving to “${name}” is paused until you allow it.`; link.textContent = 'Allow again'; }
-    if (folder.state === 'error') { $('#folder-state').textContent = folder.note; link.textContent = 'Allow again'; }
+    if (folder.state === 'none') { $('#folder-state').textContent = 'Not saving to a folder yet. Each day can be saved as its own Word file.'; link.textContent = 'Choose folder…'; dot('none', 'Save folder: none chosen yet'); }
+    if (folder.state === 'paused') { $('#folder-state').textContent = `Saving to “${name}” is paused until you allow it.`; link.textContent = 'Allow again'; dot('unsaved', 'Not saved: click to allow the folder again'); }
+    if (folder.state === 'error') { $('#folder-state').textContent = folder.note; link.textContent = 'Allow again'; dot('unsaved', 'Not saved: click to see why'); }
     if (folder.state !== 'on') return;
     $('#folder-state').textContent = `Each day is saved as its own Word file in “${name}”.`;
     const rec = savedInfo[current];
@@ -896,10 +970,19 @@
     } else dayLine.textContent = 'This day gets its file once something is written in it.';
     noteLine.textContent = folder.note;
     link.textContent = 'Change folder';
-    link.hidden = true;
-    more.hidden = false;
-    more.textContent = 'More';
+    $('#restore-link').hidden = false;
+    if (dayProblems.has(current)) dot('unsaved', 'Not saved: click to see why');
+    else dot('saved', `Saved to “${name}”`);
   }
+  function setFolderBox(open) {
+    folderBox.hidden = !open;
+    folderButton.setAttribute('aria-expanded', String(open));
+  }
+  folderButton.addEventListener('click', () => setFolderBox(folderBox.hidden));
+  doc.addEventListener('click', (event) => {
+    if (!folderBox.hidden && !event.target?.closest?.('#folder-box, #folder-btn')) setFolderBox(false);
+  });
+  doc.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !folderBox.hidden) { setFolderBox(false); folderButton.focus(); } });
 
   async function exportedRecords() { return (await backend.getSetting('exported')) || {}; }
 
@@ -1132,21 +1215,12 @@
     if (broken || !loaded) return;
     if (folder.handle && folder.state !== 'on') { await connect(folder.handle, true); return; }
     let handle;
-    try { handle = await globalScope.showDirectoryPicker({ id: 'pomopal-planner', mode: 'readwrite' }); } catch { return; } // closed without choosing
+    try { handle = await globalScope.showDirectoryPicker({ id: book === 'dayjob' ? 'pomopal-planner' : `pomopal-planner-${book}`, mode: 'readwrite' }); } catch { return; } // closed without choosing
     try { await backend.putSetting('folder', handle); } catch { /* still used for this visit */ }
     if (folder.handle && folder.handle !== handle) await backend.putSetting('exported', {}); // a new folder gets every day
     await connect(handle, true);
   });
 
-  // Restore: days from the backup that are missing here or older here. Never replaces newer notes.
-  $('#folder-more').addEventListener('click', () => {
-    const open = !$('.folder').classList.contains('more-open');
-    $('.folder').classList.toggle('more-open', open);
-    $('#folder-link').hidden = !open;
-    $('#restore-link').hidden = !open;
-    $('#folder-more').textContent = open ? 'Less' : 'More';
-    $('#folder-more').setAttribute('aria-expanded', String(open));
-  });
   // Restore: every day in the folder's backup, merged in (never replaces newer notes).
   $('#restore-link').addEventListener('click', async () => {
     if (folder.state !== 'on') return;
@@ -1192,7 +1266,13 @@
   // New timer sessions and theme changes from the timer tab show up here.
   globalScope.addEventListener('storage', (event) => {
     if (event.key === SESSIONS_KEY) renderTime();
-    if (event.key === 'pomopal.preferences') applyTheme();
+    if (event.key === PREFS_KEY) applyTheme();
+    // Work / Personal changed in another PomoPal tab: this page follows, so the timer and the
+    // planner stay on the same side.
+    if (event.key === BOOK_KEY && readBook() !== book && !switching) {
+      switching = true;
+      flush().catch(() => {}).then(reloadPage);
+    }
   });
   // Another Planner tab saved this day: show its version if nothing is being typed here.
   if (channel) channel.onmessage = (event) => {

@@ -218,31 +218,71 @@ body.web-popout .time { font-size: 40px; margin: 0; line-height: 1; }
 .rich-tools .rich-list { font-size: 16px; line-height: 1; }
 body.web-popout .rich-tools { flex: none; margin-bottom: 4px; }
 
-/* Inside the Planner (v23, Val 2026-12-01): the same timer, compact, at the top of the
-   Planner's left column (index.html?in=planner). The timer page on its own is unchanged. */
-html.in-planner, body.web.in-planner { background: transparent; min-height: 0; }
-body.in-planner .app-shell { padding: 2px 2px 4px; align-items: stretch; }
+/* Inside the Planner (v25, Val 2026-12-02; mockup docs/PomoPal_planner-top-bar-mockup.html): the same
+   timer in one quiet row across the Planner's top bar (index.html?in=planner):
+   time · cup (start / pause) · 5 15 25 ± · task · Done Reset · notes, Log, pop-out, sound.
+   Notes open under the row. The timer page on its own is unchanged. */
+html.in-planner, body.web.in-planner { background: transparent; min-height: 0; --faint: #A9A39D; --cup: #E0B43A; }
+html.in-planner[data-theme="dark"] body.in-planner { --faint: #6E6862; --cup: #E8C25A; }
+body.in-planner .app-shell { padding: 0 2px 4px; align-items: stretch; }
 body.in-planner .card { max-width: none; background: transparent; border: 0; border-radius: 0; padding: 0; box-shadow: none !important; }
-body.in-planner .top { margin-bottom: 4px; }
-body.in-planner .top .mug-button, body.in-planner #open-planner, body.in-planner #app-version, body.in-planner .hint { display: none !important; }
-body.in-planner .tools { margin-left: 0; width: 100%; gap: 2px; }
-body.in-planner #open-log { margin-right: auto; padding-left: 0; }
-body.in-planner .icon-button { width: 26px; height: 26px; }
-body.in-planner .icon-button::before { width: 16px; height: 16px; }
-body.in-planner .web-category { margin-bottom: 6px; justify-content: flex-start; gap: 2px; }
-body.in-planner .seg button { font-size: 12px; padding: 3px 10px; }
-body.in-planner .status { text-align: left; font-size: 10.5px; }
-body.in-planner .time { text-align: left; font-size: 40px; line-height: 1.1; margin: 0 0 6px; }
-body.in-planner .progress { margin: 0 0 10px; }
-body.in-planner .intention-wrap label { font-size: 11.5px; margin-bottom: 4px; }
-body.in-planner #intention { padding: 7px 10px; font-size: 13px; border-radius: 10px; }
-body.in-planner .primary { margin: 10px 0 4px; padding: 8px; font-size: 13px; }
-body.in-planner .links { justify-content: flex-start; gap: 16px; }
-body.in-planner .presets { justify-content: flex-start; gap: 12px; margin-top: 8px; padding-top: 8px; }
-body.in-planner .duration-row { gap: 12px; }
-body.in-planner .custom-duration { justify-content: flex-start; }
-body.in-planner .live-notes { margin-top: 10px; padding-top: 10px; }
-body.in-planner #live-note { min-height: 90px; font-size: 13px; padding: 8px 10px; }
-body.in-planner .note-title { font-size: 17px; }
+body.in-planner #timer-view { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 44px; }
+body.in-planner .top, body.in-planner .tools, body.in-planner #timer-controls, body.in-planner #timer-controls .links,
+body.in-planner .presets, body.in-planner .duration-row { display: contents; }
+body.in-planner .top .mug-button, body.in-planner #open-planner, body.in-planner #theme-toggle, body.in-planner #category-slot,
+body.in-planner #web-status, body.in-planner .intention-wrap label, body.in-planner .hint, body.in-planner #app-version { display: none !important; }
+body.in-planner #time { order: 1; flex: none; width: 56px; margin: 0; text-align: left; font-size: 17px; font-weight: 500; line-height: 1; color: var(--muted); }
+body.in-planner[data-timer="paused"] #time { color: var(--faint); }
+body.in-planner.timer-complete #time { color: var(--red); }
+/* The coffee cup is Start: an outline when idle, filled yellow while running; a click pauses. */
+body.in-planner #start-stop { order: 2; flex: none; width: 30px; height: 30px; margin: 0; padding: 0; border-radius: 8px; background: none; font-size: 0; color: var(--faint); display: inline-flex; align-items: center; justify-content: center; }
+body.in-planner #start-stop::before { content: ""; width: 20px; height: 20px; background: currentColor; -webkit-mask: url("assets/icons/mug.svg") center / contain no-repeat; mask: url("assets/icons/mug.svg") center / contain no-repeat; }
+body.in-planner #start-stop:hover { opacity: 1; background: var(--card); color: var(--ink); }
+body.in-planner[data-timer="running"] #start-stop { color: var(--cup); }
+body.in-planner[data-timer="running"] #start-stop::before { -webkit-mask-image: url("assets/icons/mug-filled.svg"); mask-image: url("assets/icons/mug-filled.svg"); }
+body.in-planner .duration-row button { order: 3; color: var(--faint); padding: 4px 3px; }
+body.in-planner .duration-row button.selected { color: var(--muted); }
+body.in-planner #custom-toggle { order: 3; font-size: 0; width: 22px; height: 26px; padding: 0; color: var(--faint); margin-right: 8px; }
+body.in-planner #custom-toggle::before { content: "±"; font-size: 15px; }
+body.in-planner #custom-toggle:hover, body.in-planner .duration-row button:hover { color: var(--ink); }
+body.in-planner[data-timer="running"] .duration-row button, body.in-planner[data-timer="running"] #custom-toggle,
+body.in-planner[data-timer="paused"] .duration-row button, body.in-planner[data-timer="paused"] #custom-toggle { display: none; }
+body.in-planner .intention-wrap { order: 4; flex: 0 1 240px; min-width: 120px; }
+body.in-planner #intention { padding: 5px 2px; font-size: 13px; border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: transparent; color: var(--muted); }
+body.in-planner #intention::placeholder { color: var(--faint); }
+body.in-planner #intention:hover, body.in-planner #intention:focus { border-bottom-color: var(--line); outline: none; }
+body.in-planner #intention[aria-invalid="true"] { border-bottom-color: var(--red); }
+body.in-planner .suggest { margin-top: 0; border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; padding: 4px 0; background: var(--page); }
+body.in-planner .task-needed { margin: 2px 0 0; font-size: 11.5px; }
+body.in-planner #log-time, body.in-planner #reset { order: 5; font-size: 13px; color: var(--faint); padding: 4px 3px; font-weight: 400; }
+body.in-planner #log-time:hover:not(:disabled), body.in-planner #reset:hover { color: var(--ink); }
+body.in-planner[data-timer="ready"] #log-time, body.in-planner[data-timer="ready"] #reset, body.in-planner.timer-complete #log-time { display: none; }
+body.in-planner .progress { order: 6; flex: none; width: 70px; height: 2px; margin: 0 6px; background: var(--card); }
+body.in-planner .progress i { background: var(--faint); }
+body.in-planner[data-timer="ready"] .progress { display: none; }
+body.in-planner #notes-toggle { order: 7; }
+body.in-planner #open-log { order: 8; }
+body.in-planner #compact-toggle { order: 9; }
+body.in-planner #mute-toggle { order: 10; }
+body.in-planner .icon-button, body.in-planner #open-log { width: 30px; height: 30px; flex: none; border-radius: 8px; color: var(--faint); background: none; }
+body.in-planner .icon-button:hover, body.in-planner #open-log:hover, body.in-planner #notes-toggle[aria-pressed="true"] { color: var(--ink); background: var(--card); }
+body.in-planner .icon-button::before { width: 17px; height: 17px; }
+body.in-planner #mute-toggle[aria-pressed="true"] { color: var(--faint); }
+body.in-planner .notes-icon { --icon: url("assets/icons/notes.svg"); }
+body.in-planner #open-log { font-size: 0; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+body.in-planner #open-log::before { content: ""; width: 17px; height: 17px; background: currentColor; -webkit-mask: url("assets/icons/log.svg") center / contain no-repeat; mask: url("assets/icons/log.svg") center / contain no-repeat; }
+body.in-planner .custom-duration { order: 11; flex-basis: 100%; justify-content: flex-start; margin: 2px 0 6px 62px; }
+body.in-planner .custom-duration input { padding: 4px 8px; font-size: 13px; }
+/* Notes: under the row, wide and centred */
+body.in-planner .live-notes { order: 12; flex-basis: 100%; display: none; max-width: 860px; margin: 4px auto 8px; padding: 0; border: 0; }
+body.in-planner.notes-open .live-notes { display: block; }
+body.in-planner #live-note { min-height: 110px; font-size: 13px; padding: 8px 10px; }
+/* Time's up / Done: the note card, centred under the bar */
+body.in-planner .note-card { max-width: 860px; margin: 0 auto 8px; }
+body.in-planner .note-card .note-status { justify-content: flex-start; }
+body.in-planner .note-card.up .note-status { color: var(--red); }
+body.in-planner .note-title { font-size: 17px; margin-top: 4px; }
 body.in-planner .note-card .rich { height: 110px; }
-body.in-planner .web-popped { margin: 4px 0; text-align: left; }
+body.in-planner .note-card .primary { display: inline-block; width: auto; padding: 6px 16px; margin: 8px 12px 0 0; font-size: 12px; background: var(--card); color: var(--ink); }
+body.in-planner .note-card .links { display: inline-flex; justify-content: flex-start; gap: 14px; }
+body.in-planner .web-popped { margin: 12px 0; text-align: left; font-size: 13px; color: var(--muted); }

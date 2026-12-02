@@ -14,6 +14,12 @@
   // Inside the Planner (v23, Val 2026-12-01): the same timer in a compact frame on the Planner.
   const params = new URLSearchParams(window.location.search);
   const inPlanner = params.get('in') === 'planner';
+  const fromPlanner = params.get('from') === 'planner' && params.get('view') === 'log';
+  // The Log tab opened from the Planner closes; if the browser won't close it, it goes to the Planner.
+  function backToPlanner() {
+    try { window.close(); } catch { /* not allowed */ }
+    window.setTimeout(() => { if (!window.closed) window.location.href = 'planner.html'; }, 300);
+  }
   if (inPlanner) { document.documentElement.classList.add('in-planner'); document.body.classList.add('in-planner'); }
 
   function el(tag, attributes = {}, text = '') {
@@ -326,12 +332,30 @@
     renderLines();
   });
 
+  // In the Planner's top bar (v25, Val 2026-12-02) the notes stay folded away until the notes
+  // icon (or N) opens them, under the timer row.
+  const notesToggle = inPlanner ? el('button', { id: 'notes-toggle', type: 'button', class: 'icon-button notes-icon', 'aria-label': 'Notes', title: 'Notes', 'aria-pressed': 'false' }) : null;
+  function setNotesOpen(open) {
+    if (!notesToggle) return;
+    document.body.classList.toggle('notes-open', open);
+    notesToggle.setAttribute('aria-pressed', String(open));
+  }
+  if (notesToggle) {
+    $('#open-log').before(notesToggle);
+    notesToggle.addEventListener('click', () => {
+      const open = !document.body.classList.contains('notes-open');
+      setNotesOpen(open);
+      if (open) notes.caretToEnd(liveInput);
+    });
+  }
+
   // N jumps to the notes box (when not already typing somewhere).
   function notesKey(event, target) {
     if (event.key !== 'n' && event.key !== 'N') return;
     if (event.metaKey || event.ctrlKey || event.altKey || event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     if (!target) return;
     event.preventDefault();
+    if (target === liveInput) setNotesOpen(true);
     notes.caretToEnd(target);
   }
   document.addEventListener('keydown', (event) => {
@@ -350,7 +374,7 @@
   $('#log-view').append(logBody, online);
   $('#open-log').addEventListener('click', () => {
     // Too narrow inside the Planner: the Log opens in its own tab there.
-    if (inPlanner) { window.open('index.html?view=log', '_blank', 'noopener'); return; }
+    if (inPlanner) { window.open('index.html?view=log&from=planner', '_blank', 'noopener'); return; }
     logCategory = state.category; logOffset = 0; showView('log'); });
 
   function seg(items, current, onPick, label) {
@@ -513,7 +537,11 @@
     const minutes = selected.reduce((total, s) => total + (Number(s.durationMinutes) || 0), 0);
 
     const head = el('div', { class: 'log-head' });
-    head.append($('#note-card .mug').cloneNode(true), el('span', { class: 'log-title' }, 'Log'), link('← Timer', () => showView(noteFor ? 'note' : 'timer'), 'back'));
+    // Opened from the Planner (v25): its own tab, and the way back is to the Planner.
+    const back = fromPlanner
+      ? link('← Planner', backToPlanner, 'back')
+      : link('← Timer', () => showView(noteFor ? 'note' : 'timer'), 'back');
+    head.append($('#note-card .mug').cloneNode(true), el('span', { class: 'log-title' }, 'Log'), back);
 
     const rangeRow = el('div', { class: 'log-row' });
     rangeRow.append(
@@ -918,7 +946,9 @@
   renderOnline();
 
   let lastStatus = state.status;
+  document.body.dataset.timer = state.status;
   state.listeners.push((status) => {
+    document.body.dataset.timer = status;
     if (status === 'running') {
       plannedMinutes = Number($('#custom-minutes').value) || plannedMinutes;
       if (noteFor) closeNote($('#note-text').value); // started again (mug, Space): the note card closes
