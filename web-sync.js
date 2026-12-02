@@ -176,10 +176,12 @@
     }
 
     refreshStatus();
-    return { status: () => ({ ...status }), signIn, syncNow, signOutEverywhere };
+    // For the Planner's text (v28): calls Supabase with this device's login, renewing it when needed.
+    const request = (path, options) => authed(path, options);
+    return { status: () => ({ ...status }), signIn, syncNow, signOutEverywhere, request };
   }
 
-  const exportsObject = { createSync, deriveLock, importLock, lockSession, unlockSession, AUTH_KEY, LOCK_KEY };
+  const exportsObject = { createSync, deriveLock, importLock, lockSession, unlockSession, AuthEnded, AUTH_KEY, LOCK_KEY };
   if (typeof module !== 'undefined' && module.exports) module.exports = exportsObject;
   globalScope.PomoWebSync = exportsObject;
 })(typeof window !== 'undefined' ? window : globalThis);

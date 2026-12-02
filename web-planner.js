@@ -44,7 +44,8 @@
       top3: [0, 1, 2].map((i) => item(day.top3?.[i])),
       // Meetings (v22, Val 2026-11-30): a name and a start time ("HH:MM").
       meetings: Array.isArray(day.meetings) ? day.meetings.map((m) => ({ id: String(m?.id || newId()), text: String(m?.text || ''), time: TIME.test(String(m?.time || '')) ? m.time : '' })) : [],
-      todos: Array.isArray(day.todos) ? day.todos.map((t) => ({ ...item(t), id: String(t?.id || Math.random().toString(36).slice(2)) })) : [],
+      // A to-do carried forward keeps a mark on the day it left (v27): moved: '<date>'.
+      todos: Array.isArray(day.todos) ? day.todos.map((t) => ({ ...item(t), id: String(t?.id || Math.random().toString(36).slice(2)), ...(t?.moved ? { moved: String(t.moved) } : {}) })) : [],
       entries,
       tomorrow: String(day.tomorrow || ''),
     };
@@ -73,7 +74,9 @@
     const top3 = a.top3.map((t, i) => fill(t, b.top3[i]));
     const todos = [...a.todos];
     b.todos.forEach((t) => {
-      if (!t.text.trim() || todos.some((x) => x.id === t.id || x.text.trim() === t.text.trim())) return;
+      const same = todos.find((x) => x.id === t.id || (t.text.trim() && x.text.trim() === t.text.trim()));
+      if (same && t.moved && !same.moved) { todos[todos.indexOf(same)] = { ...same, moved: t.moved }; added = true; } // carried on the other computer
+      if (!t.text.trim() || same) return;
       todos.push(t);
       added = true;
     });
@@ -124,6 +127,31 @@
   }
 
   // The latest "Focus for tomorrow" written on one of the 7 days before `date`.
+  // Online text (v28): what to keep when a day comes in from online. `synced` is the version
+  // this browser last sent or received. Returns { day (to save, or null), synced (or undefined) }.
+  // - Nothing here, or the same: take it / just note it.
+  // - Only changed online since: take it as it is (so deleting on the phone sticks).
+  // - Changed in both places: the newer one, with anything only the other has added.
+  function onlineChoice(here, remote, synced, stamp = new Date().toISOString()) {
+    if (synced && (remote.updatedAt || '') === synced) return { day: null, synced: undefined }; // seen already
+    if (!here) return isEmptyDay(remote) ? { day: null, synced: remote.updatedAt || '' } : { day: remote, synced: remote.updatedAt || '' };
+    if (contentOf(here) === contentOf(remote)) return { day: null, synced: here.updatedAt || '' };
+    if (isEmptyDay(here) || (here.updatedAt || '') === (synced || '')) return { day: remote, synced: remote.updatedAt || '' };
+    const remoteNewer = String(remote.updatedAt || '') > String(here.updatedAt || '');
+    const { day } = remoteNewer ? mergeDays(remote, here) : mergeDays(here, remote);
+    return { day: { ...day, updatedAt: stamp }, synced: undefined }; // goes online again with both
+  }
+
+  // To-dos carry forward (v27, Val 2026-12-02): the unticked to-dos of the last day before
+  // `date` that has any to-dos (however long ago) come to `date`. Ones already moved stay put.
+  function carryTodos(days, date) {
+    const earlier = days.filter((d) => d?.date && d.date < date).sort((a, b) => b.date.localeCompare(a.date));
+    const last = earlier.map((d) => normaliseDay(d, d.date)).find((d) => d.todos.some((t) => t.text.trim()));
+    if (!last) return null;
+    const todos = last.todos.filter((t) => t.text.trim() && !t.done && !t.moved);
+    return todos.length ? { from: last.date, todos } : null;
+  }
+
   function carriedFocus(days, date) {
     for (let back = 1; back <= CARRY_DAYS; back += 1) {
       const key = shiftDay(date, -back);
@@ -171,7 +199,8 @@
     const meetings = sortMeetings(d.meetings.filter((m) => m.text.trim()));
     if (meetings.length) sections.push({ heading: 'Meetings', blocks: meetings.map((m) => ({ text: `${m.time ? `${clockTime(m.time)} ` : ''}${m.text.trim()}` })) });
     const todos = d.todos.filter((t) => t.text.trim());
-    if (todos.length) sections.push({ heading: 'Focus to-dos', blocks: todos.map((t) => ({ text: tick(t) })) });
+    const movedTo = (t) => `→ ${t.text.trim()} (moved to ${dateOf(t.moved).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })})`;
+    if (todos.length) sections.push({ heading: 'Focus to-dos', blocks: todos.map((t) => ({ text: t.moved ? movedTo(t) : tick(t) })) });
     const entries = d.entries.filter((e) => !blankEntry(e));
     if (entries.length) {
       sections.push({ heading: 'Journal', blocks: [] });
@@ -276,7 +305,7 @@
   }
 
   const EARLIER_DIR = 'Earlier versions'; // inside the backup folder (v20)
-  const exportsObject = { dayKey, shiftDay, emptyDay, normaliseDay, isEmptyDay, carriedFocus, sessionsOn, dayTitle, imagesIn, IMAGE_LINE, daySections, sortMeetings, meetingState, fileNameFor, BACKUP_DIR, EARLIER_DIR, mergeDays, contentOf, dropsSomething, idbBackend, bookBackend, BOOKS, memoryBackend };
+  const exportsObject = { dayKey, shiftDay, emptyDay, normaliseDay, isEmptyDay, carriedFocus, carryTodos, onlineChoice, sessionsOn, dayTitle, imagesIn, IMAGE_LINE, daySections, sortMeetings, meetingState, fileNameFor, BACKUP_DIR, EARLIER_DIR, mergeDays, contentOf, dropsSomething, idbBackend, bookBackend, BOOKS, memoryBackend };
   if (typeof module !== 'undefined' && module.exports) module.exports = exportsObject;
   globalScope.PomoPlanner = exportsObject;
 
@@ -451,7 +480,7 @@
     wrap.append(img);
     backend?.getImage(id).then((image) => {
       if (image?.dataUrl) img.src = image.dataUrl;
-      else img.alt = 'Screenshot not found in this browser';
+      else { img.alt = 'Screenshot on your computer'; wrap.classList.add('missing'); } // its line is kept (v28)
     }).catch(() => { img.alt = 'Screenshot could not be opened'; });
     return wrap;
   }
@@ -651,6 +680,14 @@
       text.addEventListener('keydown', (event) => {
         if (event.key === 'Enter') { event.preventDefault(); addTodo(); }
       });
+      if (item.moved) {
+        row.classList.add('moved');
+        row.querySelector('input[type="checkbox"]').disabled = true;
+        text.readOnly = true;
+        const where = el('span', { class: 'moved-to' }, `→ ${turnLabel(item.moved)}`);
+        where.title = `Moved to ${dayTitle(item.moved, today)}`;
+        text.after(where);
+      }
       return { row, text };
     });
     $('#todos').replaceChildren(...rows.map((r) => r.row));
@@ -883,6 +920,36 @@
     renderCarried();
     renderRecent();
     $('#save-state').textContent = '';
+    if (key === dayKey(new Date())) await carryTodosIn();
+  }
+
+  // Opening today brings the unticked to-dos of the last day with to-dos (v27). Today is saved
+  // first; then that day marks them "moved", so they never come twice.
+  async function carryTodosIn() {
+    let carry = null;
+    let all = [];
+    try { all = await backend.all(); carry = carryTodos(all, current); } catch { return; }
+    if (!carry) return;
+    const target = current;
+    const have = new Set(day.todos.map((t) => t.text.trim()));
+    const add = carry.todos.filter((t) => !have.has(t.text.trim()));
+    if (add.length) {
+      day.todos = [...day.todos.filter((t) => t.text.trim()), ...add.map((t) => ({ id: newId(), text: t.text, done: false })), ...day.todos.filter((t) => !t.text.trim())];
+      dirty = true;
+      renderTodos();
+      await flush();
+      if (dirty || current !== target) return; // not saved: the old day stays as it was
+    }
+    const ids = new Set(carry.todos.map((t) => t.id));
+    const old = normaliseDay(all.find((d) => d.date === carry.from), carry.from);
+    old.todos = old.todos.map((t) => (ids.has(t.id) ? { ...t, moved: target } : t));
+    try {
+      await backend.put({ ...old, updatedAt: new Date().toISOString() });
+      channel?.postMessage({ saved: carry.from });
+      if (folder.state === 'on' || folder.state === 'paused') queueExport(carry.from);
+      queueOnline();
+      renderRecent();
+    } catch { /* they may come again next time: today never gets the same text twice */ }
   }
 
   function changed() {
@@ -905,6 +972,7 @@
       $('#save-state').textContent = 'Saved';
       channel?.postMessage({ saved: toSave.date });
       if (folder.state === 'on' || folder.state === 'paused') queueExport(toSave.date);
+      queueOnline();
       renderRecent();
     } catch {
       dirty = true;
@@ -942,6 +1010,89 @@
   let savedInfo = {}; // what was saved, per day (the 'exported' setting)
   const dayProblems = new Map(); // day → why its Word file couldn't be saved
   const timeOf2 = (iso) => (iso ? timeOf(iso) : '');
+  // ---- Online text (v28, Val 2026-12-02): the phone gets the same days ----
+  // Text only, locked on the device with the timer's online-saving key; screenshots stay here and
+  // in the save folder. Works once logged in from the Log. Each side (Work / Personal) has its own.
+  const websync = globalScope.PomoWebSync;
+  const plannerSync = globalScope.PomoPlannerSync;
+  const webConfig = globalScope.PomoWebConfig;
+  let online = null;
+  if (websync && plannerSync && webConfig?.url && webConfig?.anonKey && globalScope.crypto?.subtle) {
+    try {
+      const randomBytes = (n) => globalScope.crypto.getRandomValues(new Uint8Array(n));
+      const store = { clearSynced: () => 0, unsynced: () => [], markSynced() {}, merge() {} }; // the timer's sessions aren't handled here
+      const sync = websync.createSync({ config: webConfig, storage: globalScope.localStorage, store, fetch: (...args) => globalScope.fetch(...args), subtle: globalScope.crypto.subtle, randomBytes });
+      online = plannerSync.createPlannerSync({ sync, websync, storage: globalScope.localStorage, subtle: globalScope.crypto.subtle, randomBytes });
+    } catch { online = null; }
+  }
+  const onlineInfo = { state: online ? 'off' : 'none', at: '' };
+  function renderOnline() {
+    const line = $('#online-state');
+    line.hidden = onlineInfo.state === 'none';
+    line.textContent = {
+      none: '',
+      off: 'Online: off. Log in from the Log to have this text on your phone too.',
+      on: `Text also saved online, locked${onlineInfo.at ? ` · ${timeOf(onlineInfo.at)}` : ''}. Screenshots stay on this computer.`,
+      setup: 'Online saving for notes isn\'t set up in Supabase yet.',
+      offline: 'Online: couldn\'t reach it just now. It tries again in 2 minutes.',
+    }[onlineInfo.state];
+  }
+  let onlineChain = Promise.resolve();
+  let onlineTimer = null;
+  function syncOnline() {
+    globalScope.clearTimeout(onlineTimer);
+    const next = onlineChain.then(syncOnlineNow);
+    onlineChain = next.catch(() => {});
+    return next;
+  }
+  function queueOnline(wait = 3000) {
+    if (!online) return;
+    globalScope.clearTimeout(onlineTimer);
+    onlineTimer = globalScope.setTimeout(syncOnline, wait);
+  }
+  async function syncOnlineNow() {
+    if (!online || broken || !loaded) return;
+    const before = onlineInfo.state;
+    if (!online.signedIn()) {
+      onlineInfo.state = 'off';
+      if (before !== 'off') renderFolder();
+      return;
+    }
+    try {
+      const synced = (await backend.getSetting('onlineSynced')) || {};
+      const pulled = (await backend.getSetting('onlinePulled')) || '';
+      // Two minutes of overlap, so a change saved at the same moment isn't missed.
+      const since = pulled ? new Date(new Date(pulled).getTime() - 120000).toISOString() : '';
+      const { days, latest } = await online.pull(book, since);
+      let reopen = false;
+      for (const remote of days) {
+        const here = await backend.get(remote.date);
+        const choice = onlineChoice(here, { ...normaliseDay(remote, remote.date), updatedAt: remote.updatedAt || '' }, synced[remote.date]);
+        if (choice.day) {
+          await backend.put(choice.day);
+          if (folder.state === 'on' || folder.state === 'paused') queueExport(remote.date);
+          if (remote.date === current) reopen = true;
+        }
+        if (choice.synced !== undefined) synced[remote.date] = choice.synced;
+      }
+      const pending = (await backend.all()).filter((d) => (d.updatedAt || '') !== (synced[d.date] || '') && (!isEmptyDay(d) || synced[d.date]));
+      if (pending.length) {
+        await online.push(book, pending);
+        pending.forEach((d) => { synced[d.date] = d.updatedAt || ''; });
+      }
+      await backend.putSetting('onlineSynced', synced);
+      if (latest && latest !== pulled) await backend.putSetting('onlinePulled', latest);
+      onlineInfo.state = 'on';
+      onlineInfo.at = new Date().toISOString();
+      if (reopen && !dirty) await openDay(current);
+      else if (days.length) renderRecent();
+    } catch (error) {
+      onlineInfo.state = error instanceof plannerSync.NotSetUp ? 'setup' : error instanceof websync.AuthEnded ? 'off' : 'offline';
+    }
+    renderFolder();
+  }
+  if (online) globalScope.setInterval(syncOnline, 120000);
+
   // The save folder (v25, Val 2026-12-02): a folder icon top right with a dot — green saved, red
   // not saved, grey no folder yet. Its box says where the days go, with Change folder and Restore.
   const folderBox = $('#folder-box');
@@ -957,10 +1108,14 @@
     noteLine.textContent = '';
     $('#restore-link').hidden = true;
     const dot = (state, title) => { folderButton.dataset.state = state; folderButton.title = title; folderButton.setAttribute('aria-label', title); };
+    renderOnline();
     if (!canPickFolder) {
       $('#folder-state').textContent = 'This browser can\'t save to a folder. Use Edge or Chrome on a computer.';
       link.hidden = true;
-      dot('none', 'Save folder: not available in this browser');
+      // Here (a phone) the dot shows online saving instead (v28).
+      if (onlineInfo.state === 'on') dot('saved', 'Text saved online');
+      else if (onlineInfo.state === 'offline' || onlineInfo.state === 'setup') dot('unsaved', 'Not saved online: click to see why');
+      else dot('none', 'Save folder: not available in this browser');
       return;
     }
     if (folder.state === 'none') { $('#folder-state').textContent = 'Not saving to a folder yet. Each day can be saved as its own Word file.'; link.textContent = 'Choose folder…'; dot('none', 'Save folder: none chosen yet'); }
@@ -1260,7 +1415,8 @@
 
   // Leaving the tab or closing it saves straight away.
   doc.addEventListener('visibilitychange', () => {
-    if (doc.hidden) { flush().then(() => { if (pendingExport.size) runExports(); }); return; }
+    if (doc.hidden) { flush().then(() => { if (pendingExport.size) runExports(); syncOnline(); }); return; }
+    syncOnline();
     applyTheme();
     renderTime();
     tickMeetings();
@@ -1274,6 +1430,7 @@
   globalScope.addEventListener('storage', (event) => {
     if (event.key === SESSIONS_KEY) renderTime();
     if (event.key === PREFS_KEY) applyTheme();
+    if (event.key === globalScope.PomoWebSync?.AUTH_KEY) syncOnline(); // logged in (or out) from the Log
     // Work / Personal changed in another PomoPal tab: this page follows, so the timer and the
     // planner stay on the same side.
     if (event.key === BOOK_KEY && readBook() !== book && !switching) {
@@ -1300,6 +1457,7 @@
     let handle = null;
     try { handle = await backend.getSetting('folder'); } catch { handle = null; }
     if (handle && canPickFolder) await connect(handle, false);
+    await syncOnline();
   }).catch(() => {
     renderDay();
     problem('This browser can\'t keep planner notes (storage is switched off, e.g. a private window). Open PomoPal in a normal window.');
@@ -1308,5 +1466,6 @@
   globalScope.PomoPlannerFlush = flush;
   globalScope.PomoPlannerTick = tickMeetings;
   globalScope.PomoPlannerMirror = () => { mirrorTimer(); fitTimer(); };
+  globalScope.PomoPlannerSyncNow = () => syncOnline();
   globalScope.PomoPlannerExportNow = () => { globalScope.clearTimeout(exportTimer); return runExports(); };
 })(typeof window !== 'undefined' ? window : globalThis);

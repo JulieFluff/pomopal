@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'">
-  <title>Planner</title><link rel="icon" href="assets/icons/mug.svg"><link rel="stylesheet" href="web.css?v=v26"><link rel="stylesheet" href="planner.css?v=v26">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' https://*.supabase.co">
+  <title>Planner</title><link rel="icon" href="assets/icons/mug.svg"><link rel="stylesheet" href="web.css?v=v28"><link rel="stylesheet" href="planner.css?v=v28">
 </head>
 <!-- PomoPal Planner (Val 2026-11-27; day view like a paper planner 2026-11-30, docs/PomoPal_planner-day-mockup.html): one page per day. Planner notes stay in this browser
      (never online); the day's timer sessions show here from the timer's log. -->
@@ -23,6 +23,7 @@
         <p id="folder-state" class="folder-state"></p>
         <p id="folder-day" class="folder-state folder-day"></p>
         <p id="folder-note" class="folder-state"></p>
+        <p id="online-state" class="folder-state online-state" hidden></p>
         <p class="folder-help">Days open from this folder, so notes from another computer show here too. Restore brings every day in now; it never replaces newer notes. Older copies are kept in PomoPal backup › Earlier versions.</p>
         <p class="folder-links"><button id="folder-link" class="text-link" type="button" hidden></button><button id="restore-link" class="text-link" type="button" hidden>Restore from folder</button></p>
       </div>
@@ -82,13 +83,15 @@
       <div id="time-list" class="time-list" hidden></div>
     </section>
     <section class="journal" aria-labelledby="journal-label">
+      <!-- On a phone (v28): screenshots stay on the computer. -->
+      <p class="phone-note">Screenshots: add them on your computer.</p>
       <div class="label-row"><p class="label" id="journal-label">Journal</p><button id="new-entry" class="text-link" type="button">New entry</button></div>
       <div id="entries"></div>
     </section>
     <p id="save-state" class="save-state" aria-live="polite"></p>
     <!-- Version (Val 2026-12-01): the build writes it here, as on the timer page. -->
-    <p id="app-version" class="app-version">v26 · 2 Dec 2026</p>
+    <p id="app-version" class="app-version">v28 · 2 Dec 2026</p>
   </main>
 </div>
-<script src="web-log.js?v=v26"></script><script src="web-notes.js?v=v26"></script><script src="web-docx.js?v=v26"></script><script src="web-planner.js?v=v26"></script>
+<script src="web-log.js?v=v28"></script><script src="web-notes.js?v=v28"></script><script src="web-docx.js?v=v28"></script><script src="web-config.js?v=v28"></script><script src="web-sync.js?v=v28"></script><script src="web-planner-sync.js?v=v28"></script><script src="web-planner.js?v=v28"></script>
 </body></html>
