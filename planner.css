@@ -172,3 +172,5 @@ body.planner-page { min-height: 100vh; }
   .session-note { margin-left: 0; }
   .entry-card.closed .entry-time { display: none; }
 }
+/* The Log takes over the page (v26, Val 2026-12-02): the rest of the Planner steps aside until "← Planner". */
+body.log-open .turn, body.log-open .side, body.log-open .strip, body.log-open .day { display: none; }

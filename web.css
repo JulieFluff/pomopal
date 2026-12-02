@@ -223,6 +223,10 @@ body.web-popout .rich-tools { flex: none; margin-bottom: 4px; }
    time · cup (start / pause) · 5 15 25 ± · task · Done Reset · notes, Log, pop-out, sound.
    Notes open under the row. The timer page on its own is unchanged. */
 html.in-planner, body.web.in-planner { background: transparent; min-height: 0; --faint: #A9A39D; --cup: #E0B43A; }
+/* v26: the frame grows with what's open, so it never scrolls inside (the timer row stays in view) */
+html.in-planner { overflow: hidden; }
+/* v26: the Log takes over the Planner page, centred, with "← Planner" */
+body.in-planner .log-card { max-width: 760px; margin: 8px auto 24px; }
 html.in-planner[data-theme="dark"] body.in-planner { --faint: #6E6862; --cup: #E8C25A; }
 body.in-planner .app-shell { padding: 0 2px 4px; align-items: stretch; }
 body.in-planner .card { max-width: none; background: transparent; border: 0; border-radius: 0; padding: 0; box-shadow: none !important; }

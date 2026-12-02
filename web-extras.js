@@ -21,6 +21,8 @@
     window.setTimeout(() => { if (!window.closed) window.location.href = 'planner.html'; }, 300);
   }
   if (inPlanner) { document.documentElement.classList.add('in-planner'); document.body.classList.add('in-planner'); }
+  // The label is hidden in the Planner's row, so the box says what it's for (v26, Val 2026-12-02).
+  if (inPlanner) intention.placeholder = 'What would you like to focus on?';
 
   function el(tag, attributes = {}, text = '') {
     const node = document.createElement(tag);
@@ -346,6 +348,7 @@
       const open = !document.body.classList.contains('notes-open');
       setNotesOpen(open);
       if (open) notes.caretToEnd(liveInput);
+      window.scrollTo(0, 0); // the timer row stays in view above the notes (v26)
     });
   }
 
@@ -357,6 +360,7 @@
     event.preventDefault();
     if (target === liveInput) setNotesOpen(true);
     notes.caretToEnd(target);
+    if (inPlanner) window.scrollTo(0, 0);
   }
   document.addEventListener('keydown', (event) => {
     if (document.body.classList.contains('mini')) return; // the box is in the pop-out
@@ -373,8 +377,8 @@
   const online = el('div', { class: 'web-online' });
   $('#log-view').append(logBody, online);
   $('#open-log').addEventListener('click', () => {
-    // Too narrow inside the Planner: the Log opens in its own tab there.
-    if (inPlanner) { window.open('index.html?view=log&from=planner', '_blank', 'noopener'); return; }
+    // Inside the Planner (v26, Val 2026-12-02): the Log takes over the Planner page (no new tab),
+    // with "← Planner" to go back; the timer keeps running meanwhile.
     logCategory = state.category; logOffset = 0; showView('log'); });
 
   function seg(items, current, onPick, label) {
@@ -538,7 +542,9 @@
 
     const head = el('div', { class: 'log-head' });
     // Opened from the Planner (v25): its own tab, and the way back is to the Planner.
-    const back = fromPlanner
+    const back = inPlanner
+      ? link('← Planner', () => showView(noteFor ? 'note' : 'timer'), 'back')
+      : fromPlanner
       ? link('← Planner', backToPlanner, 'back')
       : link('← Timer', () => showView(noteFor ? 'note' : 'timer'), 'back');
     head.append($('#note-card .mug').cloneNode(true), el('span', { class: 'log-title' }, 'Log'), back);

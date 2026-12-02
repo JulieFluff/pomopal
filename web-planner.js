@@ -314,6 +314,9 @@
     const fdoc = frameDoc();
     const shell = fdoc?.querySelector('.app-shell');
     if (!shell) return;
+    // The Log open in the frame takes over the page (v26).
+    const logView = fdoc.querySelector('#log-view');
+    doc.body.classList.toggle('log-open', Boolean(logView && !logView.hidden));
     const parts = [shell, ...fdoc.querySelectorAll('.suggest:not([hidden])')];
     const height = Math.ceil(Math.max(...parts.map((n) => n.getBoundingClientRect().bottom)));
     if (height > 40 && timerFrame.style.height !== `${height}px`) timerFrame.style.height = `${height}px`;
@@ -326,6 +329,10 @@
       frameWatch = new globalScope.MutationObserver(mirrorTimer); // title and icon changes, straight away
       frameWatch.observe(fdoc.head, { subtree: true, childList: true, characterData: true, attributes: true });
     }
+    // The frame follows the timer's height straight away (notes, note card, Log), not just every 0.4 s (v26).
+    const shell = fdoc?.querySelector('.app-shell');
+    const FrameResize = fdoc?.defaultView?.ResizeObserver;
+    if (shell && FrameResize) new FrameResize(() => fitTimer()).observe(shell);
     mirrorTimer();
     fitTimer();
   });
